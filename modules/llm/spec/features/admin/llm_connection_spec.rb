@@ -152,7 +152,7 @@ RSpec.describe "LLM connection administration",
     end
   end
 
-  describe "the model list of each provider" do
+  describe "the model list across providers" do
     let!(:first) { create(:inference_provider, :with_models, title: "A first", base_url:) }
     let!(:second) { create(:inference_provider, title: "Elsewhere", base_url: "https://elsewhere.example/v1") }
 
@@ -172,11 +172,11 @@ RSpec.describe "LLM connection administration",
       end
     end
 
-    it "switches lists with the select, and stays there while working on the list" do
+    it "lists all models, filters by provider, and adds a model to the filtered provider" do
       visit llm_models_path
 
       expect(page).to have_text("qwen3.6-27b")
-      expect(page).to have_no_text("llama4-8b")
+      expect(page).to have_text("llama4-8b")
 
       choose_provider "Elsewhere"
 
@@ -193,10 +193,15 @@ RSpec.describe "LLM connection administration",
       expect(page).to have_current_path(/inference_provider_id=#{second.id}/)
 
       find_test_selector("llm-model--add-button").click
+
+      expect(page).to have_select("Provider", selected: "Elsewhere")
+
       fill_in "Model name", with: "hand-typed"
       click_on "Create"
 
-      expect(page).to have_current_path(llm_models_path(inference_provider_id: second.id))
+      expect(page).to have_current_path(llm_models_path)
+      expect(page).to have_text("qwen3.6-27b")
+      expect(page).to have_text("hand-typed")
       expect(second.models.manual.pluck(:external_id)).to eq(["hand-typed"])
       expect(first.models.manual).to be_empty
     end
@@ -476,7 +481,7 @@ RSpec.describe "LLM connection administration",
 
       click_on "Create"
 
-      expect(page).to have_current_path(llm_models_path(inference_provider_id: provider.id))
+      expect(page).to have_current_path(llm_models_path)
       expect(page).to have_text("nomic-embed-text")
       expect(provider.models.find_by(external_id: "nomic-embed-text")).to be_embedding
     end

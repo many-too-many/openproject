@@ -45,6 +45,8 @@ module LlmConnections
       end
     end
 
+    def provider = llm_model.inference_provider.title
+
     # vLLM and SGLang report the operator's real --max-model-len here, which is
     # more trustworthy than any published figure for the model. Servers that do
     # not report it simply show nothing rather than a guess.
@@ -86,7 +88,7 @@ module LlmConnections
       deletable? ? [edit_link, delete_link] : [edit_link]
     end
 
-    def embeddings_verdict = table.embeddings_verdicts[llm_model.external_id]
+    def embeddings_verdict = table.embeddings_verdict(llm_model)
 
     def number_or_dash(value)
       return render(Primer::Beta::Text.new(color: :muted)) { "—" } if value.blank?

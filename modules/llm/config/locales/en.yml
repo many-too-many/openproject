@@ -35,6 +35,7 @@ en:
         capability_vision: "Vision"
         display_name: "Display name"
         embedding_vector_dimensions: "Dimensions"
+        inference_provider: "Provider"
         manual: "Entered by hand"
         raw_metadata: "Metadata"
         # human_attribute_name strips the _id suffix, so the key omits it.
@@ -340,7 +341,8 @@ en:
         state_unsupported: "Not supported"
       index:
         add_model: "Model"
-        blank_description: "The server reported no models. Refresh the models from the provider's menu once the server is reachable, or add one by hand."
+        all_providers: "All providers"
+        blank_description: "No models to show. Refresh the models from a provider's menu once its server is reachable, or add one by hand."
         blank_description_unfetched: "This provider has no model list yet. It's fetched in the background after a provider is added. If it doesn't appear, use \"Refresh models\" in the provider's menu."
         blank_title: "No models available"
         context_window: "Context window"
@@ -348,7 +350,7 @@ en:
         filter_label: "Filter models"
         identifier: "Model"
         kind: "Type"
-        provider_label: "Inference provider"
+        provider_label: "Provider"
         source: "Source"
         source_discovered: "Server"
         source_discovered_description: "Reported by the server"
