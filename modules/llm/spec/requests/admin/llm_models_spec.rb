@@ -112,17 +112,25 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         expect(a_request(:get, "#{base_url}/models")).not_to have_been_made
       end
 
-      # ".icon:before" carries the padding and color and "a.icon:hover" removes
-      # the underline, and both select the anchor, so the classes cannot sit on
-      # an inner <i> as op_icon would place them.
-      it "puts the icon classes on the action anchor itself" do
+      it "opens the edit page from the name of a model and from the menu of its row" do
         create(:inference_provider, :with_models, base_url:)
         llm_model = LlmModel.find_by(external_id: "qwen3.6-27b")
 
         get llm_models_path
 
-        expect(page).to have_css("a.icon.icon-edit[href='#{edit_llm_model_path(llm_model)}']", visible: :all)
-        expect(page).to have_css("a.icon.icon-edit .sr-only", text: I18n.t(:button_edit), visible: :all)
+        edit = "[href='#{edit_llm_model_path(llm_model)}']"
+        expect(page).to have_css(".op-border-box-grid__row-item.identifier a#{edit}", text: "qwen3.6-27b")
+        expect(page).to have_css("[data-test-selector='llm-model--menu-#{llm_model.id}'] a#{edit}",
+                                 text: I18n.t(:button_edit), visible: :all)
+      end
+
+      it "shows the type as plain text" do
+        create(:inference_provider, :with_models, base_url:)
+
+        get llm_models_path
+
+        expect(page).to have_css(".op-border-box-grid__row-item.kind", text: /\A\s*Chat\s*\z/, count: 2)
+        expect(page).to have_no_css(".op-border-box-grid__row-item.kind .Label")
       end
 
       it "shows every model as either a chat or an embedding model" do
@@ -337,7 +345,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       get llm_models_path
 
       expect(page.find("[data-test-selector='llm-model--edit-#{other_row.id}']").ancestor("[role='row']"))
-        .to have_css(".Label", exact_text: "Chat")
+        .to have_css(".op-border-box-grid__row-item.kind", text: /\A\s*Chat\s*\z/)
     end
 
     it "takes the labels from the verdicts of its own provider" do
@@ -348,7 +356,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       get list_of_other_provider
 
       expect(page.find("[data-test-selector='llm-model--edit-#{other_row.id}']").ancestor("[role='row']"))
-        .to have_css(".Label", exact_text: "Chat")
+        .to have_css(".op-border-box-grid__row-item.kind", text: /\A\s*Chat\s*\z/)
     end
 
     it "says when a provider has no list yet" do

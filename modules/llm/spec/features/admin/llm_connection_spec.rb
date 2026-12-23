@@ -438,8 +438,29 @@ RSpec.describe "LLM connection administration",
 
       expect(page).to have_test_selector("llm-model--add-button")
       expect(page).to have_text(provider.models.first.external_id)
-      expect(page).to have_test_selector("llm-model--edit-#{provider.models.first.id}")
+      expect(page).to have_test_selector("llm-model--menu-#{provider.models.first.id}")
       expect(page).to be_axe_clean
+    end
+
+    it "edits a model from its name, and removes one entered by hand from the menu of its row" do
+      manual = create(:llm_model, :manual, inference_provider: provider, external_id: "hand-typed")
+
+      visit llm_models_path
+      click_on "hand-typed"
+
+      expect(page).to have_current_path(edit_llm_model_path(manual))
+
+      visit llm_models_path
+
+      within_test_selector("llm-model--menu-#{manual.id}") do
+        find("button[aria-haspopup='true']").click
+        click_on I18n.t(:button_delete)
+      end
+
+      within_test_selector("llm-model--delete-dialog") { click_on I18n.t("admin.llm_models.destroy.title") }
+
+      expect(page).to have_text(I18n.t("admin.llm_models.destroy.success", model: "hand-typed"))
+      expect(LlmModel.exists?(manual.id)).to be(false)
     end
 
     it "picks and saves the default chat model" do
