@@ -162,12 +162,12 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         expect(cell.find(".Label")[:title]).to eq("Reported by the server")
       end
 
-      it "offers the default chat model next to the models it may be chosen from" do
+      it "offers the default chat model on its own tab" do
         provider = create(:inference_provider, :with_models, base_url:)
         create(:llm_capability_verdict, inference_provider: provider, model_id: "bge-m3", capability: "embeddings",
                                         state: "supported", source: "probe")
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(response.body).to include(I18n.t("admin.llm_models.defaults.heading"))
 
@@ -182,7 +182,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         withdrawn_model = create(:llm_model, :withdrawn, inference_provider: provider, external_id: "retired-model")
         LlmConnection.current.update_columns(default_chat_model_id: withdrawn_model.id)
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(offered_default_models).to contain_exactly("qwen3.6-27b", "bge-m3", "retired-model")
       end
@@ -190,7 +190,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       it "asks for no default while no model is stored" do
         create(:inference_provider, base_url:)
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(response.body).to include(I18n.t("admin.llm_models.index.blank_title"))
         expect(page).to have_no_test_selector("llm-connection--defaults-form")
@@ -201,7 +201,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         create(:llm_connection, :provisioned_from_env, default_chat_model: provider.models.find_by(external_id: "qwen3.6-27b"))
         allow(Setting).to receive(:llm_connection).and_return({ "base_url" => base_url })
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(response.body).to include("configured via environment variables")
         expect(page).to have_css("[data-test-selector='llm-connection--defaults-form'] opce-autocompleter[data-disabled='true']")
@@ -226,7 +226,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
          with_flag: { llm_connection: true, semantic_search: true } do
         create(:inference_provider, :with_models, base_url:)
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(response.body).to include("set its type to Embedding model")
       end
@@ -237,7 +237,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         provider = create(:inference_provider, :with_models, base_url:)
         LlmConnection.current.update_column(:default_embedding_model_id, provider.models.find_by(external_id: "qwen3.6-27b").id)
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(offered_default_models(:default_embedding_model_id)).to include("qwen3.6-27b")
         expect(response.body).to include("not known to create embeddings")
@@ -254,6 +254,13 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       end
 
       context "without a provider" do
+        it "says so on the tab of the default models too" do
+          get defaults_llm_models_path
+
+          expect(response).to have_http_status(:ok)
+          expect(page).to have_css("[data-test-selector='llm-models--no-provider'] a[href='#{new_inference_provider_path}']")
+        end
+
         it "says that models need a provider and leads to adding one" do
           get llm_models_path
 
@@ -405,17 +412,6 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
 
       expect(response).to redirect_to(list_of_other_provider)
       expect(LlmModel.exists?(manual.id)).to be(false)
-    end
-
-    it "returns to itself after the default models are saved" do
-      get list_of_other_provider
-
-      expect(page).to have_css("form[action='#{defaults_llm_models_path(inference_provider_id: other_provider.id)}']")
-
-      patch defaults_llm_models_path(inference_provider_id: other_provider.id),
-            params: { llm_connection: { default_chat_model_id: other_model.id } }
-
-      expect(response).to redirect_to(list_of_other_provider)
     end
   end
 
@@ -1328,7 +1324,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     before { login_as admin }
 
     it "asks for a provider first, offering every one of them and none" do
-      get llm_models_path
+      get defaults_llm_models_path
 
       names = JSON.parse(default_models_picker(:default_chat_provider_id)["data-items"]).pluck("name")
       expect(names).to eq(["(none)", "A first", "Elsewhere"])
@@ -1340,7 +1336,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     it "shows the provider of a stored default, and only the models of that provider" do
       connection.update!(default_chat_model: other_model)
 
-      get llm_models_path
+      get defaults_llm_models_path
 
       expect(selected_in_default_models(:default_chat_provider_id)).to eq(other_provider.id)
       expect(selected_in_default_models(:default_chat_model_id)).to eq(other_model.id)
@@ -1403,15 +1399,6 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       expect(connection.reload).to have_attributes(default_chat_model: other_model, default_embedding_model: embedding_model)
     end
 
-    it "stays with the list it was opened from" do
-      post refresh_defaults_llm_models_path(inference_provider_id: other_provider.id),
-           params: { llm_connection: { default_chat_model_id: "", default_chat_provider_id: provider.id } },
-           headers: { "Accept" => "text/vnd.turbo-stream.html" }
-
-      form = Nokogiri::HTML(response.parsed_body.to_s).at_css("[data-test-selector='llm-connection--defaults-form']")
-      expect(form["action"]).to eq(defaults_llm_models_path(inference_provider_id: other_provider.id))
-    end
-
     it "is refused for a non-admin" do
       login_as create(:user)
 
@@ -1430,14 +1417,14 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     end
 
     it "points to the page it is set on", with_flag: { llm_connection: true, ai_text_actions: true } do
-      get llm_models_path
+      get defaults_llm_models_path
 
       expect(page).to have_css(link, text: "text assistant")
       expect(page).to have_no_css("#{link}[target='_blank']")
     end
 
     it "points nowhere while the text actions are off", with_flag: { llm_connection: true, ai_text_actions: false } do
-      get llm_models_path
+      get defaults_llm_models_path
 
       expect(page).to have_no_css(link)
     end
@@ -1453,7 +1440,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     it "stores the default chat model without contacting the server" do
       patch defaults_llm_models_path, params: { llm_connection: { default_chat_model_id: chat_model.id } }
 
-      expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+      expect(response).to redirect_to(defaults_llm_models_path)
       expect(connection.reload.default_chat_model).to eq(chat_model)
       expect(flash[:notice]).to eq(I18n.t("admin.llm_models.defaults.success"))
       expect(a_request(:get, "#{base_url}/models")).not_to have_been_made

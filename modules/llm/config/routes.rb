@@ -51,6 +51,7 @@ Rails.application.routes.draw do
     resources :llm_models, only: %i[index new create edit update destroy], controller: "admin/llm_models" do
       collection do
         get :search, defaults: { format: :turbo_stream }
+        get :defaults
         patch :defaults, action: :update_defaults
         post :refresh_defaults, defaults: { format: :turbo_stream }
       end

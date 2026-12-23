@@ -245,8 +245,9 @@ en:
         disable: "Disable LLMs"
         enable: "Enable LLMs"
       tabs:
-        connection: "Inference providers"
-        models: "Models"
+        connection: "AI server connection"
+        default_models: "Default model"
+        models: "Available models"
       update:
         disabled: "Saved. LLM features are switched off for this instance."
         success: "Saved. LLM features are switched on for this instance."
@@ -305,10 +306,11 @@ en:
         chat_provider: "Chat model provider"
         description: "Used by AI features that do not choose a model themselves."
         embedding_caption: "Only models known to create embeddings are offered. [Read more](docs_url) about model types."
-        embedding_none: "No model is known to create embeddings. If you know one does, open it in the list below and set its type to Embedding model."
+        embedding_none: "No model is known to create embeddings. If you know one does, open it on the \"Available models\" tab and set its type to Embedding model."
         embedding_option_unqualified: "%{model} (not known to create embeddings)"
         embedding_provider: "Embedding model provider"
         heading: "Default models"
+        no_models: "Default models can be chosen once a provider offers models."
         success: "The default models have been saved."
       destroy:
         description: "The model will no longer be offered to AI features."

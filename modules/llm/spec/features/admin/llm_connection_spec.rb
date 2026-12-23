@@ -117,7 +117,7 @@ RSpec.describe "LLM connection administration",
       expect(page).to have_test_selector("llm-settings--tabs")
       expect(InferenceProvider.sole).to have_attributes(title: "example.com", api_key: "sk-typed")
 
-      within_test_selector("llm-settings--tabs") { click_on "Models" }
+      within_test_selector("llm-settings--tabs") { click_on "Available models" }
 
       expect(page).to have_current_path(llm_models_path)
       within_test_selector("llm-settings--tabs") { expect(page).to have_no_link("Feature configuration") }
@@ -128,7 +128,7 @@ RSpec.describe "LLM connection administration",
 
       visit llm_connection_path
 
-      within_test_selector("llm-settings--tabs") { click_on "Models" }
+      within_test_selector("llm-settings--tabs") { click_on "Available models" }
 
       expect(page).to have_current_path(llm_models_path)
       expect(page).to be_axe_clean
@@ -438,7 +438,8 @@ RSpec.describe "LLM connection administration",
     end
 
     it "picks and saves the default chat model" do
-      visit llm_models_path
+      visit llm_connection_path
+      within_test_selector("llm-settings--tabs") { click_on "Default model" }
 
       expect(page).to have_test_selector("llm-connection--default-chat-provider")
       expect(page).to have_no_css("opce-autocompleter[data-input-name*='default_chat_model_id']")
