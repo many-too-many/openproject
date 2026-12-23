@@ -40,7 +40,7 @@ module Admin
     before_action :set_connection
     before_action :require_features_enabled
     before_action :require_provider, except: %i[index]
-    before_action :set_provider, only: %i[index search refresh new create update_defaults refresh_defaults]
+    before_action :set_provider, only: %i[index search new create update_defaults refresh_defaults]
 
     def index
       return if @provider.nil?
@@ -62,13 +62,6 @@ module Admin
                                                                              :inference_provider_id)))
 
       respond_with_turbo_streams
-    end
-
-    def refresh
-      result = ::LlmConnections::SyncModelsService.new(@provider).call
-
-      flash[result.success? ? :notice : :error] = t(result.success? ? ".success" : ".failure")
-      redirect_to list_path, status: :see_other
     end
 
     # Models an administrator enters by hand are necessary because not every

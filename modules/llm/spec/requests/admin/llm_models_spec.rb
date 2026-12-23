@@ -66,9 +66,6 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     it "does not expose the endpoints" do
       get llm_models_path
       expect(response).to have_http_status(:not_found)
-
-      post refresh_llm_models_path
-      expect(response).to have_http_status(:not_found)
     end
   end
 
@@ -281,32 +278,6 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     end
   end
 
-  describe "POST /admin/llm_models/refresh" do
-    let!(:provider) { create(:inference_provider, base_url:) }
-    let(:connection) { LlmConnection.current }
-
-    before { login_as admin }
-
-    it "fetches the model list again" do
-      mock_llm_models_response(base_url)
-
-      post refresh_llm_models_path
-
-      expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
-      expect(provider.reload.available_model_ids).to contain_exactly("qwen3.6-27b", "bge-m3")
-      expect(flash[:notice]).to eq(I18n.t("admin.llm_models.refresh.success"))
-    end
-
-    it "says so when the server cannot be reached" do
-      mock_llm_models_response(base_url, timeout: true)
-
-      post refresh_llm_models_path
-
-      expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
-      expect(flash[:error]).to be_present
-    end
-  end
-
   describe "the list of a provider" do
     let(:elsewhere) { "https://elsewhere.example/v1" }
     let(:list_of_other_provider) { llm_models_path(inference_provider_id: other_provider.id) }
@@ -396,9 +367,9 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     it "is refreshed on its own" do
       list_request = mock_llm_models_response(elsewhere, models: [{ id: "llama5-8b", object: "model", owned_by: "vllm" }])
 
-      post refresh_llm_models_path(inference_provider_id: other_provider.id)
+      post refresh_models_inference_provider_path(other_provider)
 
-      expect(response).to redirect_to(list_of_other_provider)
+      expect(response).to redirect_to(llm_connection_path)
       expect(list_request).to have_been_made.once
       expect(other_provider.models.active.pluck(:external_id)).to eq(["llama5-8b"])
       expect(provider.models.pluck(:external_id)).to contain_exactly("qwen3.6-27b", "bge-m3")
@@ -589,7 +560,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         post llm_models_path, params: { llm_model: { external_id: "hand-typed" } }
         mock_llm_models_response(base_url)
 
-        post refresh_llm_models_path
+        post refresh_models_inference_provider_path(provider)
 
         expect(provider.models.find_by(external_id: "hand-typed")).to be_active
         expect(provider.models.find_by(external_id: "was-discovered")).not_to be_active
@@ -603,7 +574,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         patch llm_model_path(llm_model), params: { llm_model: { display_name: "Our house model" } }
         mock_llm_models_response(base_url)
 
-        post refresh_llm_models_path
+        post refresh_models_inference_provider_path(provider)
 
         expect(llm_model.reload.display_name).to eq("Our house model")
       end

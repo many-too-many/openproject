@@ -436,7 +436,7 @@ RSpec.describe "LLM connection administration",
 
       visit llm_models_path
 
-      expect(page).to have_test_selector("llm-model--refresh-button")
+      expect(page).to have_test_selector("llm-model--add-button")
       expect(page).to have_text(provider.models.first.external_id)
       expect(page).to have_test_selector("llm-model--edit-#{provider.models.first.id}")
       expect(page).to be_axe_clean
@@ -466,7 +466,6 @@ RSpec.describe "LLM connection administration",
     # the type choice actually reaches them.
     it "adds a model by hand and offers the capabilities its type can have" do
       visit llm_models_path
-      expect(page).to have_test_selector("llm-model--refresh-button")
 
       find_test_selector("llm-model--add-button").click
 

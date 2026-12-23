@@ -128,7 +128,7 @@ en:
         description: "Change the display name, API format or key. To use another server, create a new provider."
       form:
         api_format_caption: "Which API the server speaks. Choose OpenAI for most gateways and self-hosted servers."
-        api_format_caption_stored: "Which API the server speaks. After changing it, refresh the model list on the Models tab."
+        api_format_caption_stored: "Which API the server speaks. After changing it, refresh the models from this provider's menu in the list of providers."
         api_key_caption: "The key OpenProject authenticates with. Leave blank if the server requires no authentication."
         api_key_caption_discarded: "The key you entered was not saved and is not shown again. Enter it once more to save it."
         api_key_caption_stored: "To update the stored API key, clear this field to remove it, or enter a new one to replace it."
@@ -153,11 +153,15 @@ en:
           other: "%{count} warnings"
       menu:
         delete: "Delete"
+        refresh_models: "Refresh models"
         results: "Results"
         run_health_check: "Run health check"
       new:
         description: "Add another LLM server that AI features can use."
         title: "New inference provider"
+      refresh_models:
+        failure: "The model list could not be refreshed. Please check that the LLM server is still reachable."
+        success: "The model list has been refreshed."
     semantic_indexes:
       activate:
         body_html: "Semantic search will use <b>%{title}</b> immediately."
@@ -336,8 +340,8 @@ en:
         state_unsupported: "Not supported"
       index:
         add_model: "Model"
-        blank_description: "The server reported no models. Refresh the list once the server is reachable, or add one by hand."
-        blank_description_unfetched: "This provider has no model list yet. It's fetched in the background after a provider is added. If it doesn't appear, use \"Refresh models\"."
+        blank_description: "The server reported no models. Refresh the models from the provider's menu once the server is reachable, or add one by hand."
+        blank_description_unfetched: "This provider has no model list yet. It's fetched in the background after a provider is added. If it doesn't appear, use \"Refresh models\" in the provider's menu."
         blank_title: "No models available"
         context_window: "Context window"
         dimensions: "Dimensions"
@@ -345,7 +349,6 @@ en:
         identifier: "Model"
         kind: "Type"
         provider_label: "Inference provider"
-        refresh: "Refresh models"
         source: "Source"
         source_discovered: "Server"
         source_discovered_description: "Reported by the server"
@@ -357,9 +360,6 @@ en:
         description: "Name a model this server can use but does not advertise, and describe what it can do."
         title: "Add a model"
       no_provider: "Models belong to an inference provider. Add a provider to see the models it offers."
-      refresh:
-        failure: "The model list could not be refreshed. Please check that the LLM server is still reachable."
-        success: "The model list has been refreshed."
       update:
         success: "%{model} has been updated."
       uses:

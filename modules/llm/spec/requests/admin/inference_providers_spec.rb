@@ -583,6 +583,35 @@ RSpec.describe "Admin inference providers", :llm_server_helpers, :skip_csrf, :we
     end
   end
 
+  describe "POST /admin/inference_providers/:id/refresh_models" do
+    let!(:provider) { create(:inference_provider, base_url:) }
+
+    it "fetches the model list again" do
+      mock_llm_models_response(base_url)
+
+      post refresh_models_inference_provider_path(provider)
+
+      expect(response).to redirect_to(llm_connection_path)
+      expect(provider.reload.available_model_ids).to contain_exactly("qwen3.6-27b", "bge-m3")
+      expect(flash[:notice]).to eq(I18n.t("admin.inference_providers.refresh_models.success"))
+    end
+
+    it "says so when the server cannot be reached" do
+      mock_llm_models_response(base_url, timeout: true)
+
+      post refresh_models_inference_provider_path(provider)
+
+      expect(response).to redirect_to(llm_connection_path)
+      expect(flash[:error]).to eq(I18n.t("admin.inference_providers.refresh_models.failure"))
+    end
+
+    it "is offered in the menu of the provider" do
+      get llm_connection_path
+
+      expect(page).to have_css("[data-test-selector='llm-inference-provider--refresh-models-#{provider.id}']")
+    end
+  end
+
   describe "deleting" do
     let!(:provider) { create(:inference_provider, :with_models, title: "Gateway", base_url:) }
     let(:chat_model) { provider.models.find_by!(external_id: "qwen3.6-27b") }
