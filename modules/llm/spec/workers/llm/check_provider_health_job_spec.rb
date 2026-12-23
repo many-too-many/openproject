@@ -80,6 +80,68 @@ RSpec.describe Llm::CheckProviderHealthJob, :llm_server_helpers, :webmock,
     end
   end
 
+  context "when it refreshes the model list" do
+    let!(:provider) { create(:inference_provider, base_url:) }
+
+    before { mock_llm_embeddings_response(base_url) }
+
+    def result_for(group, key) = provider.latest_health_report.group(group)&.result_for(key)
+
+    it "stores the list and reports on it alone, without an inference request" do
+      list_request = mock_llm_models_response(base_url)
+
+      described_class.perform_now(provider.id, deep: false, refresh_models: true)
+
+      expect(list_request).to have_been_made.once
+      expect(provider.available_model_ids).to contain_exactly("qwen3.6-27b", "bge-m3")
+      expect(WebMock).not_to have_requested(:post, "#{base_url}/chat/completions")
+      expect(provider.latest_health_report.results.map(&:key)).to eq(%w[configuration server models])
+      expect(result_for("models", "catalogue_stored").state).to eq(:success)
+    end
+
+    it "says how the probing ended" do
+      described_class.perform_now(provider.id, deep: false, refresh_models: true)
+
+      expect(result_for("models", "embedding_probes"))
+        .to have_attributes(state: :success, code: "models_probed",
+                            context: { "probed" => 1, "embedding" => 1, "not_embedding" => 0, "inconclusive" => 0 })
+      expect(provider.embedding_model_ids).to eq(["bge-m3"])
+    end
+
+    it "runs every group for a new provider, the inference request after the probes" do
+      described_class.perform_now(provider.id, refresh_models: true)
+
+      expect(provider.latest_health_report.results.map(&:key)).to eq(%w[configuration server inference models features])
+      expect(WebMock).to(have_requested(:post, "#{base_url}/chat/completions")
+        .with { |request| JSON.parse(request.body)["model"] == "qwen3.6-27b" })
+    end
+
+    it "stores nothing and reports the failure when the server does not answer" do
+      mock_llm_models_response(base_url, timeout: true)
+
+      described_class.perform_now(provider.id, deep: false, refresh_models: true)
+
+      expect(provider.models).to be_empty
+      expect(result_for("server", "reachable")).to have_attributes(state: :failure, code: "request_timed_out")
+      expect(result_for("models", "catalogue_stored").state).to eq(:skipped)
+      expect(result_for("models", "embedding_probes").state).to eq(:skipped)
+    end
+
+    it "is not retried" do
+      mock_llm_models_response(base_url, timeout: true)
+
+      expect { described_class.perform_now(provider.id, deep: false, refresh_models: true) }
+        .not_to have_enqueued_job(described_class)
+    end
+  end
+
+  it "keeps a refresh waiting next to a plain check of the same provider", with_good_job: described_class do
+    described_class.set(wait: 1.minute).perform_later(provider.id, deep: false)
+    2.times { described_class.set(wait: 1.minute).perform_later(provider.id, deep: false, refresh_models: true) }
+
+    expect(GoodJob::Job.where(job_class: described_class.name, finished_at: nil).count).to eq(2)
+  end
+
   it "keeps a single run waiting per provider however often it is enqueued", with_good_job: described_class do
     other = create(:inference_provider)
 

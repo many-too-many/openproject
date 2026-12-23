@@ -186,7 +186,10 @@ RSpec.describe Llm::Validators::ConnectionValidator, :llm_server_helpers, :webmo
       let(:provider) { create(:inference_provider, :with_models, base_url:, api_format: "openrouter") }
       let(:connection) { LlmConnection.current }
 
-      before { mock_llm_models_response(base_url) }
+      before do
+        mock_llm_models_response(base_url)
+        mock_llm_embedding_models_response(base_url)
+      end
 
       it "probes it like an OpenAI endpoint" do
         expect(result_for(:server, :reachable).state).to eq(:success)
@@ -386,6 +389,102 @@ RSpec.describe Llm::Validators::ConnectionValidator, :llm_server_helpers, :webmo
   # HealthReports::ResultComponent resolves a check's label from its key and its
   # explanation from its code, so a key with no translation renders as
   # "translation missing" rather than failing anywhere a spec would notice.
+  describe "after a refresh of the model list" do
+    let(:provider) { create(:inference_provider, base_url:) }
+
+    before do
+      mock_llm_models_response(base_url)
+      mock_llm_embeddings_response(base_url)
+    end
+
+    def refresh = LlmConnections::RefreshModelsService.new(provider).call
+
+    it "reports on the answer the refresh got, without asking the server again" do
+      list_request = mock_llm_models_response(base_url)
+      refresh
+
+      expect(result_for(:server, :reachable).state).to eq(:success)
+      expect(list_request).to have_been_made.once
+    end
+
+    it "leaves out the features, and the report says that it covers the models alone" do
+      refresh
+
+      expect(report.group(:features)).to be_nil
+      expect(described_class.report_kind(report)).to eq(:models_only)
+    end
+
+    it "keeps the features in the first check of a new provider" do
+      mock_llm_chat_response(base_url)
+      refresh
+      provider.deep_health_check = true
+
+      expect(report.group(:features)).to be_present
+      expect(described_class.report_kind(report)).to eq(:full)
+    end
+
+    it "passes the stored list and counts the probes" do
+      refresh
+
+      expect(result_for(:models, :catalogue_stored).state).to eq(:success)
+      expect(result_for(:models, :embedding_probes))
+        .to have_attributes(state: :success, code: :models_probed,
+                            context: { probed: 1, embedding: 1, not_embedding: 0, inconclusive: 0 })
+    end
+
+    it "says so when no model needed a probe" do
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" }])
+      refresh
+
+      expect(result_for(:models, :embedding_probes)).to have_attributes(state: :success, code: :nothing_to_probe)
+    end
+
+    it "warns when a probe gave no clear answer" do
+      mock_llm_embeddings_response(base_url, response_code: 500)
+      refresh
+
+      expect(result_for(:models, :embedding_probes))
+        .to have_attributes(state: :warning, code: :probes_inconclusive,
+                            context: { probed: 1, embedding: 0, not_embedding: 0, inconclusive: 1 })
+    end
+
+    it "warns when the probing failed" do
+      allow(LlmConnections::DetectCapabilitiesService).to receive(:new).and_raise("unexpected")
+      refresh
+
+      expect(result_for(:models, :embedding_probes)).to have_attributes(state: :warning, code: :probing_failed)
+    end
+
+    it "fails a list that could not be stored without hiding the other model checks" do
+      allow(LlmConnections::EnrichCapabilitiesService).to receive(:new).and_raise(ActiveRecord::RecordInvalid)
+      refresh
+
+      expect(result_for(:models, :catalogue_stored)).to have_attributes(state: :failure, code: :catalogue_not_stored)
+      expect(result_for(:models, :catalogue_fresh).state).not_to eq(:skipped)
+      expect(result_for(:models, :embedding_probes).state).to eq(:skipped)
+    end
+
+    it "skips both when the server did not answer" do
+      mock_llm_models_response(base_url, timeout: true)
+      refresh
+
+      expect(result_for(:server, :reachable)).to have_attributes(state: :failure, code: :request_timed_out)
+      expect(result_for(:models, :catalogue_stored).state).to eq(:skipped)
+      expect(result_for(:models, :embedding_probes).state).to eq(:skipped)
+    end
+
+    it "has a translation for every message of its checks" do
+      counts = { probed: 1, embedding: 1, not_embedding: 0, inconclusive: 0 }
+
+      %i[catalogue_not_stored models_probed nothing_to_probe probes_inconclusive probing_failed].each do |code|
+        expect(I18n.t("errors.#{code}", scope: "llm.health_checks", raise: true, **counts)).to be_present
+      end
+      %i[catalogue_stored embedding_probes].each do |key|
+        expect(I18n.t("models.#{key}", scope: "llm.health_checks", raise: true)).to be_present
+      end
+    end
+  end
+
   describe "translations" do
     let(:scenarios) do
       [
@@ -412,6 +511,7 @@ RSpec.describe Llm::Validators::ConnectionValidator, :llm_server_helpers, :webmo
 
       scenarios.each do |setup|
         WebMock.reset!
+        provider.model_listing = nil
         setup.call
 
         described_class.new(provider).call.results.each do |group|

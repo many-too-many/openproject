@@ -90,6 +90,21 @@ See COPYRIGHT and LICENSE files for more details.
       )
     )
   %>
+
+  <% if Llm::Validators::ConnectionValidator.report_kind(@report) == :models_only %>
+    <% %i[inference features].each do |group| %>
+      <%=
+        render(Primer::Beta::BorderBox.new(mt: 3, test_selector: "llm-connection--health-not-tested-#{group}")) do |box|
+          box.with_header do
+            render(Primer::Beta::Text.new(font_weight: :bold)) { t("llm.health_checks.#{group}.header") }
+          end
+          box.with_row do
+            render(Primer::Beta::Text.new(color: :muted)) { t(".not_tested") }
+          end
+        end
+      %>
+    <% end %>
+  <% end %>
 <% else %>
   <%=
     render(Primer::Beta::Blankslate.new(test_selector: "llm-connection--health-blankslate")) do |blankslate|

@@ -128,7 +128,7 @@ en:
         description: "Change the display name, API format or key. To use another server, create a new provider."
       form:
         api_format_caption: "Which API the server speaks. Choose OpenAI for most gateways and self-hosted servers."
-        api_format_caption_stored: "Which API the server speaks. After changing it, refresh the model list on the Models tab."
+        api_format_caption_stored: "Which API the server speaks. After changing it, refresh the models from this provider's menu in the list of providers."
         api_key_caption: "The key OpenProject authenticates with. Leave blank if the server requires no authentication."
         api_key_caption_discarded: "The key you entered was not saved and is not shown again. Enter it once more to save it."
         api_key_caption_stored: "To update the stored API key, clear this field to remove it, or enter a new one to replace it."
@@ -153,6 +153,7 @@ en:
           other: "%{count} warnings"
       menu:
         delete: "Delete"
+        refresh_models: "Refresh models"
         results: "Results"
         run_health_check: "Run health check"
       new:
@@ -288,6 +289,7 @@ en:
         blankslate_heading: "This provider has not been checked yet"
         download: "Download report"
         last_check: "Last checked %{datetime}."
+        not_tested: "Not tested. Run health check to test."
         provider: "Inference provider: %{title}."
         run_checks: "Run checks"
         running: "Running checks..."
@@ -336,8 +338,8 @@ en:
         state_unsupported: "Not supported"
       index:
         add_model: "Model"
-        blank_description: "The server reported no models. Refresh the list once the server is reachable, or add one by hand."
-        blank_description_unfetched: "This provider has no model list yet. It's fetched in the background after a provider is added. If it doesn't appear, use \"Refresh models\"."
+        blank_description: "The server reported no models. Refresh the models from the provider's menu once the server is reachable, or add one by hand."
+        blank_description_unfetched: "This provider has no model list yet. It's fetched in the background after a provider is added. If it doesn't appear, use \"Refresh models\" in the provider's menu."
         blank_title: "No models available"
         context_window: "Context window"
         dimensions: "Dimensions"
@@ -345,7 +347,6 @@ en:
         identifier: "Model"
         kind: "Type"
         provider_label: "Inference provider"
-        refresh: "Refresh models"
         source: "Source"
         source_discovered: "Server"
         source_discovered_description: "Reported by the server"
@@ -357,9 +358,6 @@ en:
         description: "Name a model this server can use but does not advertise, and describe what it can do."
         title: "Add a model"
       no_provider: "Models belong to an inference provider. Add a provider to see the models it offers."
-      refresh:
-        failure: "The model list could not be refreshed. Please check that the LLM server is still reachable."
-        success: "The model list has been refreshed."
       update:
         success: "%{model} has been updated."
       uses:
@@ -425,6 +423,7 @@ en:
       errors:
         api_key_missing: "No API key is stored. This is only correct if the LLM server requires no authentication."
         catalogue_never_fetched: "The model list has never been retrieved from the server."
+        catalogue_not_stored: "The model list was retrieved, but could not be stored. Run \"Refresh models\" again."
         catalogue_stale: "The model list was last retrieved on %{fetched_at} and may no longer match what the server offers."
         chat_failed: "The server refused a request for %{model} with status %{status}."
         connection_disabled: "The provider is configured, but LLM features are switched off, so no feature will use it."
@@ -438,11 +437,15 @@ en:
         invalid_api_key: "The server rejected the stored API key."
         model_not_served: "The server has no route for %{model} (404). Check that the model is still offered to your account and that the host URL includes the API version segment."
         models_endpoint_missing: "The server has no model list at this address, so the API key could not be verified either. Check that the URL includes the API version segment (for example https://example.com/v1)."
+        models_probed: "Models probed: %{probed}. Embedding: %{embedding}. Not embedding: %{not_embedding}."
         no_model_to_test: "No model is available to test with. Add a model or choose a default first."
         no_models: "The server does not publish a model list. Either it does not offer one, or the endpoint is missing its API version segment. Models can be added manually; the inference check is what proves the endpoint is right."
         no_models_endpoint: "The server does not offer a model list, so the API key could not be verified. Run the inference check to verify it."
         not_configured: "No endpoint has been configured."
         not_openai_compatible: "The endpoint did not return a valid model list. Please ensure it points at an OpenAI-API-compatible endpoint, including the API version segment."
+        nothing_to_probe: "No model needed a probe. Only models whose name suggests an embedding model and that have no result yet are probed."
+        probes_inconclusive: "Models probed: %{probed}. Embedding: %{embedding}. Not embedding: %{not_embedding}. No clear answer: %{inconclusive}. Run \"Refresh models\" again later."
+        probing_failed: "The models could not be probed because of an unexpected error. Run \"Refresh models\" again."
         request_timed_out: "The server did not respond in time."
         semantic_index_model_missing: "The active semantic index \"%{title}\" was built with %{model}, which the server no longer offers. Activate another semantic index to keep search by meaning working."
         server_error: "The server responded with status %{status}."
@@ -462,8 +465,10 @@ en:
       models:
         catalogue_fresh: "Model list is up to date"
         catalogue_present: "Models are available"
+        catalogue_stored: "Model list stored"
         default_chat_model: "Default chat model"
         default_embedding_model: "Default embedding model"
+        embedding_probes: "Embedding models probed"
         header: "Models"
       server:
         credentials_accepted: "The server accepts the API key"
@@ -471,6 +476,7 @@ en:
         reachable: "The server can be reached"
     health_report_kinds:
       full: "Full check, including an inference request."
+      models_only: "Model list refreshed. Inference and AI features were not tested."
       without_inference: "Checked without an inference request, as the scheduled check does. Run the checks to include one."
     model_kinds:
       chat: "Chat"

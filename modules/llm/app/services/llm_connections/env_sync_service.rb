@@ -85,7 +85,7 @@ module LlmConnections
     end
 
     def reuse(provider)
-      ::Llm::SyncModelsJob.perform_later(provider.id) if provider.last_synced_at.nil?
+      ::Llm::CheckProviderHealthJob.perform_later(provider.id, refresh_models: true) if provider.last_synced_at.nil?
 
       ServiceResult.success(result: provider)
     end

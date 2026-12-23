@@ -40,6 +40,7 @@ Rails.application.routes.draw do
 
       member do
         get :deletion_dialog, defaults: { format: :turbo_stream }
+        post :refresh_models
       end
 
       resource :health_status_report, only: %i[show create], controller: "admin/llm_health_status" do
@@ -50,7 +51,6 @@ Rails.application.routes.draw do
     resources :llm_models, only: %i[index new create edit update destroy], controller: "admin/llm_models" do
       collection do
         get :search, defaults: { format: :turbo_stream }
-        post :refresh
         patch :defaults, action: :update_defaults
         post :refresh_defaults, defaults: { format: :turbo_stream }
       end

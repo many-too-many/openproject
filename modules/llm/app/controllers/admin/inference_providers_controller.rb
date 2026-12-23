@@ -69,6 +69,15 @@ module Admin
       respond_to_save(result, notice: t(:notice_successful_update), failure: :edit)
     end
 
+    def refresh_models
+      Llm::CheckProviderHealthJob.perform_later(@inference_provider.id, deep: false, refresh_models: true)
+
+      replace_via_turbo_stream(
+        component: LlmConnections::InferenceProviders::BoxComponent.new(inference_providers: InferenceProvider.by_title)
+      )
+      respond_with_turbo_streams
+    end
+
     def deletion_dialog
       respond_with_dialog LlmConnections::InferenceProviders::DeleteDialogComponent.new(@inference_provider)
     end

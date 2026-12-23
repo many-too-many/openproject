@@ -56,7 +56,7 @@ RSpec.describe EnvData::Llm::ConnectionSeeder do
     end
 
     it "enqueues the initial catalogue fill" do
-      expect { seed }.to have_enqueued_job(Llm::SyncModelsJob)
+      expect { seed }.to have_enqueued_job(Llm::CheckProviderHealthJob).with(a_kind_of(Integer), refresh_models: true)
     end
 
     it "locks the connection to the environment" do
@@ -91,7 +91,7 @@ RSpec.describe EnvData::Llm::ConnectionSeeder do
     before { create(:inference_provider, :with_models, base_url: "https://example.com/v1", api_key: "sk-from-env") }
 
     it "does not refresh it" do
-      expect { seed }.not_to have_enqueued_job(Llm::SyncModelsJob)
+      expect { seed }.not_to have_enqueued_job(Llm::CheckProviderHealthJob).with(a_kind_of(Integer), refresh_models: true)
     end
   end
 

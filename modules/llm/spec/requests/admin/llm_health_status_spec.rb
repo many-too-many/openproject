@@ -163,6 +163,27 @@ RSpec.describe "Inference provider health status", :llm_server_helpers, :skip_cs
 
       expect(response.body).to include("Checked without an inference request")
     end
+
+    it "names what a refresh of the model list left untested" do
+      mock_llm_embeddings_response(base_url)
+      Llm::CheckProviderHealthJob.perform_now(provider.id, deep: false, refresh_models: true)
+
+      get inference_provider_health_status_report_path(provider)
+
+      expect(response.body).to include("Model list refreshed. Inference and AI features were not tested.")
+      %w[inference features].each do |group|
+        expect(page).to have_css("[data-test-selector='llm-connection--health-not-tested-#{group}']",
+                                 text: "Not tested. Run health check to test.")
+      end
+    end
+
+    it "shows no such notice for a check without a refresh" do
+      perform_enqueued_jobs { Llm::HealthCheckJob.perform_now }
+
+      get inference_provider_health_status_report_path(provider)
+
+      expect(page).to have_no_css("[data-test-selector^='llm-connection--health-not-tested']")
+    end
   end
 
   describe "GET /admin/inference_providers/:id/health_status_report.txt" do
