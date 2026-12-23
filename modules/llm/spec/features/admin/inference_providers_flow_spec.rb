@@ -110,7 +110,7 @@ RSpec.describe "Setting up several inference providers",
 
     GoodJob.perform_inline
 
-    on_tab "Models"
+    on_tab "Available models"
 
     expect(page).to have_text("qwen3.6-27b")
     expect(page).to have_no_text("llama4-8b")

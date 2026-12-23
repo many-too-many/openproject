@@ -39,8 +39,8 @@ module Admin
     before_action :require_admin
     before_action :set_connection
     before_action :require_features_enabled
-    before_action :require_provider, except: %i[index]
-    before_action :set_provider, only: %i[index search new create update_defaults refresh_defaults]
+    before_action :require_provider, except: %i[index defaults]
+    before_action :set_provider, only: %i[index search new create]
 
     def index
       return if @provider.nil?
@@ -50,6 +50,8 @@ module Admin
                  .call(params)
       @models = paginate_within_bounds(@query.results.where(inference_provider: @provider))
     end
+
+    def defaults; end
 
     # Answers the sub-header's filter input, replacing just the table.
     def search
@@ -118,7 +120,7 @@ module Admin
       result.on_success { flash[:notice] = t("admin.llm_models.defaults.success") }
       result.on_failure { flash[:error] = result.errors.full_messages.join(", ") }
 
-      redirect_to list_path, status: :see_other
+      redirect_to defaults_llm_models_path, status: :see_other
     end
 
     def refresh_defaults
@@ -127,7 +129,6 @@ module Admin
       update_via_turbo_stream(
         component: LlmConnections::DefaultModelsComponent.new(
           @connection,
-          listed_provider: @provider,
           chat_provider_id: params.dig(:llm_connection, :default_chat_provider_id),
           embedding_provider_id: params.dig(:llm_connection, :default_embedding_provider_id)
         )
@@ -197,7 +198,7 @@ module Admin
       redirect_to_settings unless Setting.llm_features_enabled?
     end
 
-    # Only the list has something to show without a provider.
+    # Only the two tabs have something to show without a provider.
     def require_provider
       redirect_to_settings unless InferenceProvider.exists?
     end
