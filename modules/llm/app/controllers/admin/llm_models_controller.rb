@@ -40,15 +40,17 @@ module Admin
     before_action :set_connection
     before_action :require_features_enabled
     before_action :require_provider, except: %i[index defaults]
-    before_action :set_provider, only: %i[index search new create]
+    before_action :set_provider, only: %i[index search new]
 
     def index
-      return if @provider.nil?
+      return unless InferenceProvider.exists?
 
       @query = ParamsToQueryService
                  .new(LlmModel, current_user, query_class: Queries::LlmModels::LlmModelQuery)
                  .call(params)
-      @models = paginate_within_bounds(@query.results.where(inference_provider: @provider))
+      models = @query.results.includes(:inference_provider)
+      models = models.where(inference_provider: @provider) if @provider
+      @models = paginate_within_bounds(models)
     end
 
     def defaults; end
@@ -71,7 +73,7 @@ module Admin
     # /v1/chat/completions and nothing else, in which case the operator knows the
     # model name and OpenProject cannot discover it.
     def new
-      @llm_model = @provider.models.new
+      @llm_model = LlmModel.new(inference_provider: @provider || sole_provider)
     end
 
     def edit
@@ -81,7 +83,7 @@ module Admin
     def create
       result = ::LlmModels::CreateService
                  .new(user: current_user)
-                 .call(**llm_model_params, inference_provider: @provider)
+                 .call(**llm_model_params, inference_provider: provider_of_new_model)
       @llm_model = result.result
 
       respond_to_save(result, failure: :new)
@@ -109,7 +111,7 @@ module Admin
       return refuse_env_named_default(llm_model) if configured_from_env?(result)
 
       flash_outcome(result, model: llm_model.external_id)
-      redirect_to list_path(llm_model.inference_provider_id), status: :see_other
+      redirect_to llm_models_path, status: :see_other
     end
 
     def update_defaults
@@ -147,17 +149,17 @@ module Admin
     end
 
     def set_provider
-      return unless InferenceProvider.exists?
+      return if params[:inference_provider_id].blank? || !InferenceProvider.exists?
 
-      @provider = if params[:inference_provider_id].present?
-                    InferenceProvider.find(params.expect(:inference_provider_id))
-                  else
-                    InferenceProvider.by_title.first
-                  end
+      @provider = InferenceProvider.find(params.expect(:inference_provider_id))
     end
 
-    def list_path(inference_provider_id = @provider.id)
-      llm_models_path(inference_provider_id:)
+    def provider_of_new_model
+      InferenceProvider.find_by(id: params.dig(:llm_model, :inference_provider_id))
+    end
+
+    def sole_provider
+      InferenceProvider.first if InferenceProvider.one?
     end
 
     def respond_to_save(result, failure:)
@@ -165,7 +167,7 @@ module Admin
 
       if result.success?
         flash[:notice] = t(".success", model: result.result.external_id)
-        redirect_to list_path(result.result.inference_provider_id), status: :see_other
+        redirect_to llm_models_path, status: :see_other
       else
         render failure, status: :unprocessable_content
       end
@@ -185,7 +187,7 @@ module Admin
 
     def refuse_env_named_default(llm_model)
       flash[:error] = t("admin.llm_models.configured_from_env")
-      redirect_to list_path(llm_model.inference_provider_id), status: :see_other
+      redirect_to llm_models_path, status: :see_other
     end
 
     # The flag gates the endpoints, not only the menu entry: an unfinished page

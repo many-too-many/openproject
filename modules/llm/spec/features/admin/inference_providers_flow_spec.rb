@@ -113,7 +113,7 @@ RSpec.describe "Setting up several inference providers",
     on_tab "Available models"
 
     expect(page).to have_text("qwen3.6-27b")
-    expect(page).to have_no_text("llama4-8b")
+    expect(page).to have_text("llama4-8b")
 
     within_test_selector("llm-models--provider-select") do
       retry_block do
