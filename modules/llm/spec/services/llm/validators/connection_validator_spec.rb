@@ -389,6 +389,107 @@ RSpec.describe Llm::Validators::ConnectionValidator, :llm_server_helpers, :webmo
   # HealthReports::ResultComponent resolves a check's label from its key and its
   # explanation from its code, so a key with no translation renders as
   # "translation missing" rather than failing anywhere a spec would notice.
+  describe "comparing the server's model list with the stored one" do
+    def comparison = result_for(:models, :catalogue_unchanged)
+
+    it "passes while both name the same models" do
+      mock_llm_models_response(base_url)
+
+      expect(comparison.state).to eq(:success)
+    end
+
+    it "stores nothing" do
+      mock_llm_models_response(base_url, models: [{ id: "llama5-8b", object: "model" }])
+
+      expect { report }.not_to change { provider.models.reload.pluck(:external_id, :active) }
+    end
+
+    it "names the models the server added" do
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" },
+                                                  { id: "bge-m3", object: "model" },
+                                                  { id: "llama5-8b", object: "model" }])
+
+      expect(comparison).to have_attributes(state: :warning, code: :catalogue_grown)
+      expect(comparison.context).to include(new_count: 1, new_models: "llama5-8b")
+    end
+
+    it "names the models the server dropped" do
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" }])
+
+      expect(comparison).to have_attributes(state: :warning, code: :catalogue_shrunk)
+      expect(comparison.context).to include(dropped_count: 1, dropped_models: "bge-m3")
+    end
+
+    it "names both when the list changed on both sides" do
+      mock_llm_models_response(base_url, models: [{ id: "llama5-8b", object: "model" }])
+
+      expect(comparison).to have_attributes(state: :warning, code: :catalogue_changed)
+      expect(comparison.context).to eq(new_count: 1, new_models: "llama5-8b",
+                                       dropped_count: 2, dropped_models: "bge-m3, qwen3.6-27b")
+    end
+
+    it "names ten models at most and counts the rest" do
+      models = Array.new(12) { |index| { id: format("new-%02d", index), object: "model" } }
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" },
+                                                  { id: "bge-m3", object: "model" }, *models])
+
+      expect(comparison.context[:new_count]).to eq(12)
+      expect(comparison.context[:new_models]).to eq("#{(0..9).map { |index| format('new-%02d', index) }.join(', ')} and 2 more")
+    end
+
+    it "does not count a model entered by hand as dropped" do
+      create(:llm_model, :manual, inference_provider: provider, external_id: "hand-typed")
+      mock_llm_models_response(base_url)
+
+      expect(comparison.state).to eq(:success)
+    end
+
+    it "does not count a model entered by hand as new once the server lists it" do
+      create(:llm_model, :manual, inference_provider: provider, external_id: "hand-typed")
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" },
+                                                  { id: "bge-m3", object: "model" },
+                                                  { id: "hand-typed", object: "model" }])
+
+      expect(comparison.state).to eq(:success)
+    end
+
+    it "counts a withdrawn model the server lists again as new" do
+      provider.models.find_by!(external_id: "bge-m3").update!(active: false)
+      mock_llm_models_response(base_url)
+
+      expect(comparison).to have_attributes(state: :warning, code: :catalogue_grown)
+    end
+
+    it "is left out when the server did not answer with a list" do
+      mock_llm_models_response(base_url, timeout: true)
+
+      expect(comparison).to be_nil
+    end
+
+    it "is left out for a format whose list comes from the registry" do
+      provider.update!(api_format: "anthropic")
+
+      expect(comparison).to be_nil
+    end
+
+    it "is left out after a refresh, which has just stored the list" do
+      mock_llm_models_response(base_url)
+      mock_llm_embeddings_response(base_url)
+      LlmConnections::RefreshModelsService.new(provider).call
+
+      expect(comparison).to be_nil
+    end
+
+    it "has a translation for every message" do
+      context = { new_count: 1, new_models: "a", dropped_count: 1, dropped_models: "b" }
+
+      %i[catalogue_changed catalogue_grown catalogue_shrunk].each do |code|
+        expect(I18n.t("errors.#{code}", scope: "llm.health_checks", raise: true, **context)).to be_present
+      end
+      expect(I18n.t("models.catalogue_unchanged", scope: "llm.health_checks", raise: true)).to be_present
+    end
+  end
+
   describe "after a refresh of the model list" do
     let(:provider) { create(:inference_provider, base_url:) }
 

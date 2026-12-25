@@ -32,6 +32,7 @@ module Llm
     # What the stored catalogue says, and what a refresh did to it.
     class ModelValidator < HealthReports::ValidatorGroup
       STALE_AFTER = 30.days
+      NAMES_SHOWN = 10
 
       def self.key = :models
 
@@ -50,6 +51,7 @@ module Llm
           (:catalogue_stored if refresh),
           :catalogue_present,
           :catalogue_fresh,
+          (:catalogue_unchanged if comparable?),
           *defaults_on_this_provider.keys,
           (:embedding_probes if refresh)
         ].compact
@@ -98,6 +100,47 @@ module Llm
         else
           pass_check(:catalogue_fresh)
         end
+      end
+
+      # A refresh has just stored the list, and a server that did not answer has
+      # nothing to compare with.
+      def comparable? = refresh.nil? && subject.model_listing&.success?
+
+      # Models entered by hand were never confirmed by the server, so their
+      # absence from its list is not a change.
+      def catalogue_unchanged
+        added = (listed_ids - subject.available_model_ids).sort
+        dropped = discovered_ids - listed_ids
+        return pass_check(:catalogue_unchanged) if added.empty? && dropped.empty?
+
+        warn_check(:catalogue_unchanged, change_code(added, dropped), context: change_context(added, dropped))
+      end
+
+      def listed_ids
+        @listed_ids ||= subject.model_listing.model_ids.map(&:to_s)
+      end
+
+      def discovered_ids
+        subject.models.active.discovered.by_identifier.pluck(:external_id)
+      end
+
+      def change_context(added, dropped)
+        { new_count: added.size, new_models: names(added),
+          dropped_count: dropped.size, dropped_models: names(dropped) }
+      end
+
+      def change_code(added, dropped)
+        return :catalogue_changed if added.any? && dropped.any?
+
+        added.any? ? :catalogue_grown : :catalogue_shrunk
+      end
+
+      # Context is serialized to jsonb, so the list has to be worded here.
+      def names(model_ids)
+        shown = model_ids.first(NAMES_SHOWN).join(", ")
+        hidden = model_ids.size - NAMES_SHOWN
+
+        hidden.positive? ? I18n.t("llm.health_checks.and_more", names: shown, count: hidden) : shown
       end
 
       # A default is a single model, so only the report of the provider offering
