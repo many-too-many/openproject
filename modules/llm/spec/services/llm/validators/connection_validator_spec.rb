@@ -186,7 +186,10 @@ RSpec.describe Llm::Validators::ConnectionValidator, :llm_server_helpers, :webmo
       let(:provider) { create(:inference_provider, :with_models, base_url:, api_format: "openrouter") }
       let(:connection) { LlmConnection.current }
 
-      before { mock_llm_models_response(base_url) }
+      before do
+        mock_llm_models_response(base_url)
+        mock_llm_embedding_models_response(base_url)
+      end
 
       it "probes it like an OpenAI endpoint" do
         expect(result_for(:server, :reachable).state).to eq(:success)
@@ -386,6 +389,203 @@ RSpec.describe Llm::Validators::ConnectionValidator, :llm_server_helpers, :webmo
   # HealthReports::ResultComponent resolves a check's label from its key and its
   # explanation from its code, so a key with no translation renders as
   # "translation missing" rather than failing anywhere a spec would notice.
+  describe "comparing the server's model list with the stored one" do
+    def comparison = result_for(:models, :catalogue_unchanged)
+
+    it "passes while both name the same models" do
+      mock_llm_models_response(base_url)
+
+      expect(comparison.state).to eq(:success)
+    end
+
+    it "stores nothing" do
+      mock_llm_models_response(base_url, models: [{ id: "llama5-8b", object: "model" }])
+
+      expect { report }.not_to change { provider.models.reload.pluck(:external_id, :active) }
+    end
+
+    it "names the models the server added" do
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" },
+                                                  { id: "bge-m3", object: "model" },
+                                                  { id: "llama5-8b", object: "model" }])
+
+      expect(comparison).to have_attributes(state: :warning, code: :catalogue_grown)
+      expect(comparison.context).to include(new_count: 1, new_models: "llama5-8b")
+    end
+
+    it "names the models the server dropped" do
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" }])
+
+      expect(comparison).to have_attributes(state: :warning, code: :catalogue_shrunk)
+      expect(comparison.context).to include(dropped_count: 1, dropped_models: "bge-m3")
+    end
+
+    it "names both when the list changed on both sides" do
+      mock_llm_models_response(base_url, models: [{ id: "llama5-8b", object: "model" }])
+
+      expect(comparison).to have_attributes(state: :warning, code: :catalogue_changed)
+      expect(comparison.context).to eq(new_count: 1, new_models: "llama5-8b",
+                                       dropped_count: 2, dropped_models: "bge-m3, qwen3.6-27b")
+    end
+
+    it "names ten models at most and counts the rest" do
+      models = Array.new(12) { |index| { id: format("new-%02d", index), object: "model" } }
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" },
+                                                  { id: "bge-m3", object: "model" }, *models])
+
+      expect(comparison.context[:new_count]).to eq(12)
+      expect(comparison.context[:new_models]).to eq("#{(0..9).map { |index| format('new-%02d', index) }.join(', ')} and 2 more")
+    end
+
+    it "does not count a model entered by hand as dropped" do
+      create(:llm_model, :manual, inference_provider: provider, external_id: "hand-typed")
+      mock_llm_models_response(base_url)
+
+      expect(comparison.state).to eq(:success)
+    end
+
+    it "does not count a model entered by hand as new once the server lists it" do
+      create(:llm_model, :manual, inference_provider: provider, external_id: "hand-typed")
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" },
+                                                  { id: "bge-m3", object: "model" },
+                                                  { id: "hand-typed", object: "model" }])
+
+      expect(comparison.state).to eq(:success)
+    end
+
+    it "counts a withdrawn model the server lists again as new" do
+      provider.models.find_by!(external_id: "bge-m3").update!(active: false)
+      mock_llm_models_response(base_url)
+
+      expect(comparison).to have_attributes(state: :warning, code: :catalogue_grown)
+    end
+
+    it "is left out when the server did not answer with a list" do
+      mock_llm_models_response(base_url, timeout: true)
+
+      expect(comparison).to be_nil
+    end
+
+    it "is left out for a format whose list comes from the registry" do
+      provider.update!(api_format: "anthropic")
+
+      expect(comparison).to be_nil
+    end
+
+    it "is left out after a refresh, which has just stored the list" do
+      mock_llm_models_response(base_url)
+      mock_llm_embeddings_response(base_url)
+      LlmConnections::RefreshModelsService.new(provider).call
+
+      expect(comparison).to be_nil
+    end
+
+    it "has a translation for every message" do
+      context = { new_count: 1, new_models: "a", dropped_count: 1, dropped_models: "b" }
+
+      %i[catalogue_changed catalogue_grown catalogue_shrunk].each do |code|
+        expect(I18n.t("errors.#{code}", scope: "llm.health_checks", raise: true, **context)).to be_present
+      end
+      expect(I18n.t("models.catalogue_unchanged", scope: "llm.health_checks", raise: true)).to be_present
+    end
+  end
+
+  describe "after a refresh of the model list" do
+    let(:provider) { create(:inference_provider, base_url:) }
+
+    before do
+      mock_llm_models_response(base_url)
+      mock_llm_embeddings_response(base_url)
+    end
+
+    def refresh = LlmConnections::RefreshModelsService.new(provider).call
+
+    it "reports on the answer the refresh got, without asking the server again" do
+      list_request = mock_llm_models_response(base_url)
+      refresh
+
+      expect(result_for(:server, :reachable).state).to eq(:success)
+      expect(list_request).to have_been_made.once
+    end
+
+    it "leaves out the features, and the report says that it covers the models alone" do
+      refresh
+
+      expect(report.group(:features)).to be_nil
+      expect(described_class.report_kind(report)).to eq(:models_only)
+    end
+
+    it "keeps the features in the first check of a new provider" do
+      mock_llm_chat_response(base_url)
+      refresh
+      provider.deep_health_check = true
+
+      expect(report.group(:features)).to be_present
+      expect(described_class.report_kind(report)).to eq(:full)
+    end
+
+    it "passes the stored list and counts the probes" do
+      refresh
+
+      expect(result_for(:models, :catalogue_stored).state).to eq(:success)
+      expect(result_for(:models, :embedding_probes))
+        .to have_attributes(state: :success, code: :models_probed,
+                            context: { probed: 1, embedding: 1, not_embedding: 0, inconclusive: 0 })
+    end
+
+    it "says so when no model needed a probe" do
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" }])
+      refresh
+
+      expect(result_for(:models, :embedding_probes)).to have_attributes(state: :success, code: :nothing_to_probe)
+    end
+
+    it "warns when a probe gave no clear answer" do
+      mock_llm_embeddings_response(base_url, response_code: 500)
+      refresh
+
+      expect(result_for(:models, :embedding_probes))
+        .to have_attributes(state: :warning, code: :probes_inconclusive,
+                            context: { probed: 1, embedding: 0, not_embedding: 0, inconclusive: 1 })
+    end
+
+    it "warns when the probing failed" do
+      allow(LlmConnections::DetectCapabilitiesService).to receive(:new).and_raise("unexpected")
+      refresh
+
+      expect(result_for(:models, :embedding_probes)).to have_attributes(state: :warning, code: :probing_failed)
+    end
+
+    it "fails a list that could not be stored without hiding the other model checks" do
+      allow(LlmConnections::EnrichCapabilitiesService).to receive(:new).and_raise(ActiveRecord::RecordInvalid)
+      refresh
+
+      expect(result_for(:models, :catalogue_stored)).to have_attributes(state: :failure, code: :catalogue_not_stored)
+      expect(result_for(:models, :catalogue_fresh).state).not_to eq(:skipped)
+      expect(result_for(:models, :embedding_probes).state).to eq(:skipped)
+    end
+
+    it "skips both when the server did not answer" do
+      mock_llm_models_response(base_url, timeout: true)
+      refresh
+
+      expect(result_for(:server, :reachable)).to have_attributes(state: :failure, code: :request_timed_out)
+      expect(result_for(:models, :catalogue_stored).state).to eq(:skipped)
+      expect(result_for(:models, :embedding_probes).state).to eq(:skipped)
+    end
+
+    it "has a translation for every message of its checks" do
+      counts = { probed: 1, embedding: 1, not_embedding: 0, inconclusive: 0 }
+
+      %i[catalogue_not_stored models_probed nothing_to_probe probes_inconclusive probing_failed].each do |code|
+        expect(I18n.t("errors.#{code}", scope: "llm.health_checks", raise: true, **counts)).to be_present
+      end
+      %i[catalogue_stored embedding_probes].each do |key|
+        expect(I18n.t("models.#{key}", scope: "llm.health_checks", raise: true)).to be_present
+      end
+    end
+  end
+
   describe "translations" do
     let(:scenarios) do
       [
@@ -412,6 +612,7 @@ RSpec.describe Llm::Validators::ConnectionValidator, :llm_server_helpers, :webmo
 
       scenarios.each do |setup|
         WebMock.reset!
+        provider.model_listing = nil
         setup.call
 
         described_class.new(provider).call.results.each do |group|

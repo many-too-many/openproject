@@ -166,7 +166,11 @@ class LlmModel < ApplicationRecord
     @model_type = value.presence&.to_sym
   end
 
-  def capability_verdicts = inference_provider.capability_verdicts.for_model(external_id)
+  def capability_verdicts
+    return LlmCapabilityVerdict.none if inference_provider.nil?
+
+    inference_provider.capability_verdicts.for_model(external_id)
+  end
 
   def verdict_for(capability)
     capability_verdicts.for_capability(capability).first

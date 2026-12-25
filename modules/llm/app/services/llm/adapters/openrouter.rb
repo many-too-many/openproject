@@ -41,7 +41,7 @@ module Llm
 
       private
 
-      # Embedding cards lead because SyncModelsService keeps only the first
+      # Embedding cards lead because Llm::ModelListing keeps only the first
       # MAX_CARDS, and the chat catalogue alone can outgrow that.
       def fetch_models
         chat = cards(client.models)

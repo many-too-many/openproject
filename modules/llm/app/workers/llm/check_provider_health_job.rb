@@ -31,15 +31,26 @@ module Llm
   class CheckProviderHealthJob < ApplicationJob
     include GoodJob::ActiveJobExtensions::Concurrency
 
+    # A refresh has a key of its own, so that it is not dropped while a plain
+    # check of the same provider waits.
     good_job_control_concurrency_with(enqueue_limit: 1, perform_limit: 1,
-                                      key: -> { "#{self.class.name}-#{arguments.first}" })
+                                      key: -> { "#{self.class.name}-#{arguments.first}#{'-refresh' if refreshes_models?}" })
 
-    def perform(inference_provider_id, deep: true)
+    def perform(inference_provider_id, deep: true, refresh_models: false)
       provider = InferenceProvider.find_by(id: inference_provider_id)
       return if provider.nil?
 
+      LlmConnections::RefreshModelsService.new(provider).call if refresh_models
       provider.deep_health_check = deep
       Llm::Validators::ConnectionValidator.new(provider).call.save!
+    end
+
+    private
+
+    def refreshes_models?
+      options = arguments.last
+
+      options.is_a?(Hash) && options[:refresh_models].present?
     end
   end
 end

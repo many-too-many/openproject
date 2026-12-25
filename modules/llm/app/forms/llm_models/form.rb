@@ -32,6 +32,18 @@ module LlmModels
     include Redmine::I18n
 
     form do |f|
+      f.select_list(
+        name: :inference_provider_id,
+        label: LlmModel.human_attribute_name(:inference_provider),
+        include_blank: new_record?,
+        required: true,
+        disabled: !new_record?,
+        input_width: :large,
+        data: { test_selector: "llm-model--provider" }
+      ) do |select|
+        InferenceProvider.by_title.each { |provider| select.option(value: provider.id, label: provider.title) }
+      end
+
       # A refresh restores the identifier of a discovered model. Renaming one
       # entered by hand cascades; see LlmModels::UpdateService.
       if new_record? || (model.manual? && !LlmConnection.current.env_named_default?(model))

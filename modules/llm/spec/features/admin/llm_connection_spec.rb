@@ -117,7 +117,7 @@ RSpec.describe "LLM connection administration",
       expect(page).to have_test_selector("llm-settings--tabs")
       expect(InferenceProvider.sole).to have_attributes(title: "example.com", api_key: "sk-typed")
 
-      within_test_selector("llm-settings--tabs") { click_on "Models" }
+      within_test_selector("llm-settings--tabs") { click_on "Available models" }
 
       expect(page).to have_current_path(llm_models_path)
       within_test_selector("llm-settings--tabs") { expect(page).to have_no_link("Feature configuration") }
@@ -128,7 +128,7 @@ RSpec.describe "LLM connection administration",
 
       visit llm_connection_path
 
-      within_test_selector("llm-settings--tabs") { click_on "Models" }
+      within_test_selector("llm-settings--tabs") { click_on "Available models" }
 
       expect(page).to have_current_path(llm_models_path)
       expect(page).to be_axe_clean
@@ -152,7 +152,7 @@ RSpec.describe "LLM connection administration",
     end
   end
 
-  describe "the model list of each provider" do
+  describe "the model list across providers" do
     let!(:first) { create(:inference_provider, :with_models, title: "A first", base_url:) }
     let!(:second) { create(:inference_provider, title: "Elsewhere", base_url: "https://elsewhere.example/v1") }
 
@@ -172,11 +172,11 @@ RSpec.describe "LLM connection administration",
       end
     end
 
-    it "switches lists with the select, and stays there while working on the list" do
+    it "lists all models, filters by provider, and adds a model to the filtered provider" do
       visit llm_models_path
 
       expect(page).to have_text("qwen3.6-27b")
-      expect(page).to have_no_text("llama4-8b")
+      expect(page).to have_text("llama4-8b")
 
       choose_provider "Elsewhere"
 
@@ -193,10 +193,15 @@ RSpec.describe "LLM connection administration",
       expect(page).to have_current_path(/inference_provider_id=#{second.id}/)
 
       find_test_selector("llm-model--add-button").click
+
+      expect(page).to have_select("Provider", selected: "Elsewhere")
+
       fill_in "Model name", with: "hand-typed"
       click_on "Create"
 
-      expect(page).to have_current_path(llm_models_path(inference_provider_id: second.id))
+      expect(page).to have_current_path(llm_models_path)
+      expect(page).to have_text("qwen3.6-27b")
+      expect(page).to have_text("hand-typed")
       expect(second.models.manual.pluck(:external_id)).to eq(["hand-typed"])
       expect(first.models.manual).to be_empty
     end
@@ -254,8 +259,7 @@ RSpec.describe "LLM connection administration",
       expect(page).to have_test_selector("llm-inference-provider--row-#{InferenceProvider.find_by!(title: 'Second').id}")
     end
 
-    it "shows a new provider's model check, then its health check, then the result",
-       with_good_job_batches: [Llm::SyncModelsJob, Llm::DetectCapabilitiesJob, Llm::CheckProviderHealthJob] do
+    it "shows a new provider's model check, then the result", with_good_job_batches: [Llm::CheckProviderHealthJob] do
       mock_llm_models_response(base_url)
       mock_llm_embeddings_response(base_url)
       mock_llm_chat_response(base_url)
@@ -273,10 +277,6 @@ RSpec.describe "LLM connection administration",
       expect(page).to have_text(I18n.t(:notice_successful_create))
       second = InferenceProvider.find_by!(title: "Second")
       expect(page).to have_test_selector("llm-inference-provider--activity-#{second.id}", text: "Checking models…")
-
-      GoodJob.perform_inline(limit: 2) # The fetch, then the capability detection.
-
-      expect(page).to have_test_selector("llm-inference-provider--activity-#{second.id}", text: "Running checks…")
 
       GoodJob.perform_inline
 
@@ -436,14 +436,36 @@ RSpec.describe "LLM connection administration",
 
       visit llm_models_path
 
-      expect(page).to have_test_selector("llm-model--refresh-button")
+      expect(page).to have_test_selector("llm-model--add-button")
       expect(page).to have_text(provider.models.first.external_id)
-      expect(page).to have_test_selector("llm-model--edit-#{provider.models.first.id}")
+      expect(page).to have_test_selector("llm-model--menu-#{provider.models.first.id}")
       expect(page).to be_axe_clean
     end
 
-    it "picks and saves the default chat model" do
+    it "edits a model from its name, and removes one entered by hand from the menu of its row" do
+      manual = create(:llm_model, :manual, inference_provider: provider, external_id: "hand-typed")
+
       visit llm_models_path
+      click_on "hand-typed"
+
+      expect(page).to have_current_path(edit_llm_model_path(manual))
+
+      visit llm_models_path
+
+      within_test_selector("llm-model--menu-#{manual.id}") do
+        find("button[aria-haspopup='true']").click
+        click_on I18n.t(:button_delete)
+      end
+
+      within_test_selector("llm-model--delete-dialog") { click_on I18n.t("admin.llm_models.destroy.title") }
+
+      expect(page).to have_text(I18n.t("admin.llm_models.destroy.success", model: "hand-typed"))
+      expect(LlmModel.exists?(manual.id)).to be(false)
+    end
+
+    it "picks and saves the default chat model" do
+      visit llm_connection_path
+      within_test_selector("llm-settings--tabs") { click_on "Default model" }
 
       expect(page).to have_test_selector("llm-connection--default-chat-provider")
       expect(page).to have_no_css("opce-autocompleter[data-input-name*='default_chat_model_id']")
@@ -466,7 +488,6 @@ RSpec.describe "LLM connection administration",
     # the type choice actually reaches them.
     it "adds a model by hand and offers the capabilities its type can have" do
       visit llm_models_path
-      expect(page).to have_test_selector("llm-model--refresh-button")
 
       find_test_selector("llm-model--add-button").click
 
@@ -481,7 +502,7 @@ RSpec.describe "LLM connection administration",
 
       click_on "Create"
 
-      expect(page).to have_current_path(llm_models_path(inference_provider_id: provider.id))
+      expect(page).to have_current_path(llm_models_path)
       expect(page).to have_text("nomic-embed-text")
       expect(provider.models.find_by(external_id: "nomic-embed-text")).to be_embedding
     end
@@ -513,6 +534,27 @@ RSpec.describe "LLM connection administration",
 
         expect(page).to have_current_path(inference_provider_health_status_report_path(provider))
         expect(page).to have_text("Configuration")
+      end
+
+      it "refreshes the models of a provider from the menu of its row",
+         with_good_job_batches: [Llm::CheckProviderHealthJob] do
+        mock_llm_models_response(base_url, models: [{ id: "llama5-8b", object: "model", owned_by: "vllm" }])
+
+        visit llm_connection_path
+        choose_row_action(provider, I18n.t("admin.inference_providers.menu.refresh_models"))
+
+        expect(page).to have_test_selector("llm-inference-provider--activity-#{provider.id}", text: "Checking models…")
+
+        GoodJob.perform_inline
+
+        expect(page).to have_test_selector("llm-inference-provider--health-#{provider.id}")
+        expect(provider.models.active.pluck(:external_id)).to eq(["llama5-8b"])
+
+        find_test_selector("llm-inference-provider--checked-at-#{provider.id}").click
+
+        expect(page).to have_test_selector("llm-connection--health-not-tested-inference",
+                                           text: "Not tested. Run health check to test.")
+        expect(page).to have_test_selector("llm-connection--health-not-tested-features")
       end
 
       it "runs the checks and renders the report accessibly" do

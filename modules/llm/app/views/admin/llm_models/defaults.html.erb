@@ -1,0 +1,44 @@
+<%#-- copyright
+OpenProject is an open source project management software.
+Copyright (C) the OpenProject GmbH
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License version 3.
+
+OpenProject is a fork of ChiliProject, which is a fork of Redmine. The copyright follows:
+Copyright (C) 2006-2013 Jean-Philippe Lang
+Copyright (C) 2010-2013 the ChiliProject Team
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+See COPYRIGHT and LICENSE files for more details.
+
+++#%>
+
+<%= render "settings_header", tab: "default_models", title: t("admin.llm_connections.tabs.default_models") %>
+
+<% if !InferenceProvider.exists? %>
+  <%= render "no_provider" %>
+<% elsif !LlmModel.active.exists? %>
+  <%=
+    render(Primer::Beta::Blankslate.new(border: true, test_selector: "llm-models--no-models")) do |blankslate|
+      blankslate.with_visual_icon(icon: :sparkle, size: :medium)
+      blankslate.with_heading(tag: :h2) { t("admin.llm_models.index.blank_title") }
+      blankslate.with_description { t("admin.llm_models.defaults.no_models") }
+      blankslate.with_secondary_action(href: llm_models_path) { t("admin.llm_connections.tabs.models") }
+    end
+  %>
+<% else %>
+  <%= render(LlmConnections::DefaultModelsComponent.new(@connection)) %>
+<% end %>

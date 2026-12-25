@@ -163,6 +163,41 @@ RSpec.describe "Inference provider health status", :llm_server_helpers, :skip_cs
 
       expect(response.body).to include("Checked without an inference request")
     end
+
+    it "names what a refresh of the model list left untested" do
+      mock_llm_embeddings_response(base_url)
+      Llm::CheckProviderHealthJob.perform_now(provider.id, deep: false, refresh_models: true)
+
+      get inference_provider_health_status_report_path(provider)
+
+      expect(response.body).to include("Model list refreshed. Inference and AI features were not tested.")
+      %w[inference features].each do |group|
+        expect(page).to have_css("[data-test-selector='llm-connection--health-not-tested-#{group}']",
+                                 text: "Not tested. Run health check to test.")
+      end
+    end
+
+    it "names the models the server lists and the stored list lacks, as the scheduled check found them" do
+      mock_llm_models_response(base_url, models: [{ id: "qwen3.6-27b", object: "model" },
+                                                  { id: "bge-m3", object: "model" },
+                                                  { id: "llama5-8b", object: "model" }])
+      perform_enqueued_jobs { Llm::HealthCheckJob.perform_now }
+
+      get inference_provider_health_status_report_path(provider)
+
+      expect(page).to have_text("Model list matches the server")
+      expect(page).to have_text("New (1): llama5-8b.")
+      expect(page).to have_text("Run \"Refresh models\" to update the stored list.")
+      expect(provider.available_model_ids).not_to include("llama5-8b")
+    end
+
+    it "shows no such notice for a check without a refresh" do
+      perform_enqueued_jobs { Llm::HealthCheckJob.perform_now }
+
+      get inference_provider_health_status_report_path(provider)
+
+      expect(page).to have_no_css("[data-test-selector^='llm-connection--health-not-tested']")
+    end
   end
 
   describe "GET /admin/inference_providers/:id/health_status_report.txt" do

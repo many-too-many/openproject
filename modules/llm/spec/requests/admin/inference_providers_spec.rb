@@ -221,12 +221,11 @@ RSpec.describe "Admin inference providers", :llm_server_helpers, :skip_csrf, :we
       end
     end
 
-    describe "while a job works on a provider",
-             with_good_job_batches: [Llm::SyncModelsJob, Llm::CheckProviderHealthJob] do
+    describe "while a job works on a provider", with_good_job_batches: [Llm::CheckProviderHealthJob] do
       def activity_of(provider) = page.find("[data-test-selector='llm-inference-provider--activity-#{provider.id}']")
 
       it "says that its models are being checked while its list is fetched" do
-        Llm::SyncModelsJob.perform_later(provider.id)
+        Llm::CheckProviderHealthJob.perform_later(provider.id, refresh_models: true)
 
         get llm_connection_path
 
@@ -311,7 +310,7 @@ RSpec.describe "Admin inference providers", :llm_server_helpers, :skip_csrf, :we
 
       it "fetches its model list in the background" do
         expect { post inference_providers_path, params: { inference_provider: new_provider_params } }
-          .to have_enqueued_job(Llm::SyncModelsJob).once
+          .to have_enqueued_job(Llm::CheckProviderHealthJob).with(a_kind_of(Integer), refresh_models: true).once
       end
 
       it "defaults a blank title to the host" do
@@ -580,6 +579,56 @@ RSpec.describe "Admin inference providers", :llm_server_helpers, :skip_csrf, :we
         expect(response.body).to include("was rejected by the LLM server")
         expect(provider.reload.api_format).to eq("openai")
       end
+    end
+  end
+
+  describe "POST /admin/inference_providers/:id/refresh_models" do
+    let!(:provider) { create(:inference_provider, base_url:) }
+
+    def refresh
+      post refresh_models_inference_provider_path(provider), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    end
+
+    it "fetches the model list in the background, without an inference request" do
+      expect { refresh }
+        .to have_enqueued_job(Llm::CheckProviderHealthJob).with(provider.id, deep: false, refresh_models: true)
+
+      expect(response).to have_http_status(:ok)
+      expect(provider.health_reports).to be_empty
+    end
+
+    it "has the provider's row say so until the outcome replaces it",
+       with_good_job_batches: [Llm::CheckProviderHealthJob] do
+      refresh
+
+      expect(response.body).to include("llm-inference-provider--activity-#{provider.id}", "Checking models…",
+                                       "poll-for-changes")
+    end
+
+    it "stores the list and a report on it once the job has run" do
+      mock_llm_models_response(base_url)
+      mock_llm_embeddings_response(base_url)
+
+      perform_enqueued_jobs { refresh }
+
+      expect(provider.reload.available_model_ids).to contain_exactly("qwen3.6-27b", "bge-m3")
+      expect(Llm::Validators::ConnectionValidator.report_kind(provider.latest_health_report)).to eq(:models_only)
+    end
+
+    it "reports the failure when the server cannot be reached" do
+      mock_llm_models_response(base_url, timeout: true)
+
+      perform_enqueued_jobs { refresh }
+
+      report = provider.latest_health_report
+      expect(report.group("server").result_for("reachable").code).to eq("request_timed_out")
+      expect(provider.models).to be_empty
+    end
+
+    it "is offered in the menu of the provider" do
+      get llm_connection_path
+
+      expect(page).to have_css("[data-test-selector='llm-inference-provider--refresh-models-#{provider.id}']")
     end
   end
 

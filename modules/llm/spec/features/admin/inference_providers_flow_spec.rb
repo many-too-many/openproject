@@ -72,7 +72,7 @@ RSpec.describe "Setting up several inference providers",
   end
 
   it "takes an administrator from nothing to two providers in use, and back to nothing",
-     with_good_job_batches: [Llm::SyncModelsJob, Llm::DetectCapabilitiesJob, Llm::CheckProviderHealthJob] do
+     with_good_job_batches: [Llm::CheckProviderHealthJob] do
     visit llm_connection_path
 
     expect(page).to have_no_test_selector("llm-settings--tabs")
@@ -110,10 +110,10 @@ RSpec.describe "Setting up several inference providers",
 
     GoodJob.perform_inline
 
-    on_tab "Models"
+    on_tab "Available models"
 
     expect(page).to have_text("qwen3.6-27b")
-    expect(page).to have_no_text("llama4-8b")
+    expect(page).to have_text("llama4-8b")
 
     within_test_selector("llm-models--provider-select") do
       retry_block do

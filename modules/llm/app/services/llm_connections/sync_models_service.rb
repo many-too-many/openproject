@@ -28,71 +28,40 @@
 #++
 
 module LlmConnections
-  # Refreshes the model list from the remote server.
-  #
-  # Kept separate from the contract probe so the same path serves the "Refresh
-  # models" button, the update service and the environment seeder.
+  # Stores the model list of a provider as the server reported it.
   class SyncModelsService
-    # A catalogue no administrator could read through anyway, and an upper bound
-    # on how many rows one unbounded response can write.
-    MAX_CARDS = 2_000
-
-    def initialize(provider)
+    def initialize(provider, listing: nil)
       @provider = provider
+      @listing = listing
     end
 
     def call
-      store(fetched_cards)
-      Llm::DetectCapabilitiesJob.perform_later(provider.id)
+      return not_listed unless listing.success?
+
+      store(listing.cards)
 
       ServiceResult.success(result: provider)
-    rescue Llm::Client::Error => e
-      failed(e, "failed: #{e.class} #{e.message}", e.message)
     rescue ActiveRecord::ActiveRecordError => e
       # Two syncs racing find_or_initialize_by can hit a uniqueness violation.
-      failed(e, "could not be stored: #{e.class}", e.class.to_s)
+      failed("could not be stored: #{e.class}", e, errors: e.class.to_s)
     end
 
     private
 
     attr_reader :provider
 
-    # Detection checks the provider after a fetch that worked. A failed one
-    # leaves nothing to detect, so the check follows straight away and the
-    # provider list says what went wrong.
-    def failed(error, reason, errors)
+    def listing
+      @listing ||= Llm::ModelListing.fetch(provider)
+    end
+
+    def not_listed
+      failed("failed: #{listing.error.class} #{listing.error.message}", listing.error)
+    end
+
+    def failed(reason, error, errors: error.message)
       Rails.logger.info { "LLM model sync for provider #{provider.id} #{reason}" }
-      Llm::CheckProviderHealthJob.perform_later(provider.id)
 
       ServiceResult.failure(errors:, result: error)
-    end
-
-    def adapter
-      @adapter ||= Llm::Adapters.for(provider)
-    end
-
-    def fetched_cards
-      capped(storable(adapter.models))
-    end
-
-    def storable(cards)
-      oversized, fitting = cards.partition { |card| card.fetch(:id).to_s.length > LlmModel::MAX_EXTERNAL_ID_LENGTH }
-      return cards if oversized.empty?
-
-      Rails.logger.warn do
-        "The LLM server of provider #{provider.id} listed #{oversized.size} models with an id longer than " \
-          "#{LlmModel::MAX_EXTERNAL_ID_LENGTH} characters; skipping them"
-      end
-      fitting
-    end
-
-    def capped(cards)
-      return cards if cards.size <= MAX_CARDS
-
-      Rails.logger.warn do
-        "The LLM server of provider #{provider.id} listed #{cards.size} models; storing the first #{MAX_CARDS}"
-      end
-      cards.first(MAX_CARDS)
     end
 
     def store(cards)
@@ -112,7 +81,7 @@ module LlmConnections
       {
         last_synced_at: now,
         last_connected_at: now,
-        options: provider.options.merge("server_flavor" => adapter.server_flavor)
+        options: provider.options.merge("server_flavor" => listing.server_flavor)
       }
     end
 

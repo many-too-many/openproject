@@ -47,7 +47,7 @@ RSpec.describe InferenceProviders::CreateService, :llm_server_helpers, :webmock 
   end
 
   it "fetches its model list in the background" do
-    expect { result }.to have_enqueued_job(Llm::SyncModelsJob).with(a_kind_of(Integer))
+    expect { result }.to have_enqueued_job(Llm::CheckProviderHealthJob).with(a_kind_of(Integer), refresh_models: true)
   end
 
   it "normalizes the URL" do

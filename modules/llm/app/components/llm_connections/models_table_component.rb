@@ -29,13 +29,13 @@
 
 module LlmConnections
   class ModelsTableComponent < OpPrimer::BorderBoxTableComponent
-    columns :identifier, :kind, :context_window, :dimensions, :source
+    columns :identifier, :provider, :kind, :context_window, :dimensions, :source
 
     main_column :identifier
 
     mobile_columns :identifier
 
-    def initialize(provider:, **)
+    def initialize(provider: nil, **)
       super(**)
       @provider = provider
     end
@@ -58,6 +58,7 @@ module LlmConnections
     def headers
       [
         [:identifier, { caption: I18n.t("admin.llm_models.index.identifier") }],
+        [:provider, { caption: I18n.t("admin.llm_models.index.provider_label") }],
         [:kind, { caption: I18n.t("admin.llm_models.index.kind") }],
         [:context_window, { caption: I18n.t("admin.llm_models.index.context_window") }],
         [:dimensions, { caption: I18n.t("admin.llm_models.index.dimensions") }],
@@ -65,16 +66,25 @@ module LlmConnections
       ]
     end
 
-    def embeddings_verdicts
-      @embeddings_verdicts ||= provider.capability_verdicts.for_capability(:embeddings).index_by(&:model_id)
+    def embeddings_verdict(llm_model)
+      embeddings_verdicts[[llm_model.inference_provider_id, llm_model.external_id]]
     end
 
     def blank_title = I18n.t("admin.llm_models.index.blank_title")
 
     def blank_description
-      I18n.t("admin.llm_models.index.blank_description#{'_unfetched' if provider.last_synced_at.nil?}")
+      I18n.t("admin.llm_models.index.blank_description#{'_unfetched' if provider && provider.last_synced_at.nil?}")
     end
 
     def blank_icon = :sparkle
+
+    private
+
+    def embeddings_verdicts
+      @embeddings_verdicts ||= LlmCapabilityVerdict
+                                 .for_capability(:embeddings)
+                                 .where(inference_provider_id: rows.map(&:inference_provider_id).uniq)
+                                 .index_by { [it.inference_provider_id, it.model_id] }
+    end
   end
 end

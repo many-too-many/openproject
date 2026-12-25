@@ -135,6 +135,10 @@ class InferenceProvider < ApplicationRecord
 
   def deep_health_check? = ActiveModel::Type::Boolean.new.cast(deep_health_check).present?
 
+  # Set by the run that asked the server for its model list, or that stored it,
+  # for the checks that report on either.
+  attr_accessor :model_listing, :model_refresh
+
   def latest_health_report
     health_reports.order(created_at: :asc).last
   end

@@ -33,6 +33,7 @@ module LlmConnectionsHelper
 
     [
       { name: "connection", path: llm_connection_path, label: t("admin.llm_connections.tabs.connection") },
+      { name: "default_models", path: defaults_llm_models_path, label: t("admin.llm_connections.tabs.default_models") },
       { name: "models", path: llm_models_path, label: t("admin.llm_connections.tabs.models") }
     ]
   end

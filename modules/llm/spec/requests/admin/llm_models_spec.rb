@@ -35,6 +35,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
                with_settings: { llm_features_enabled: true } do
   let(:admin) { create(:admin) }
   let(:base_url) { "https://example.com/v1" }
+  let(:turbo_stream) { { "Accept" => "text/vnd.turbo-stream.html" } }
 
   # The picker is an autocompleter, so its options are serialized into the
   # element rather than rendered as markup.
@@ -65,9 +66,6 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
 
     it "does not expose the endpoints" do
       get llm_models_path
-      expect(response).to have_http_status(:not_found)
-
-      post refresh_llm_models_path
       expect(response).to have_http_status(:not_found)
     end
   end
@@ -114,17 +112,25 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         expect(a_request(:get, "#{base_url}/models")).not_to have_been_made
       end
 
-      # ".icon:before" carries the padding and color and "a.icon:hover" removes
-      # the underline, and both select the anchor, so the classes cannot sit on
-      # an inner <i> as op_icon would place them.
-      it "puts the icon classes on the action anchor itself" do
+      it "opens the edit page from the name of a model and from the menu of its row" do
         create(:inference_provider, :with_models, base_url:)
         llm_model = LlmModel.find_by(external_id: "qwen3.6-27b")
 
         get llm_models_path
 
-        expect(page).to have_css("a.icon.icon-edit[href='#{edit_llm_model_path(llm_model)}']", visible: :all)
-        expect(page).to have_css("a.icon.icon-edit .sr-only", text: I18n.t(:button_edit), visible: :all)
+        edit = "[href='#{edit_llm_model_path(llm_model)}']"
+        expect(page).to have_css(".op-border-box-grid__row-item.identifier a#{edit}", text: "qwen3.6-27b")
+        expect(page).to have_css("[data-test-selector='llm-model--menu-#{llm_model.id}'] a#{edit}",
+                                 text: I18n.t(:button_edit), visible: :all)
+      end
+
+      it "shows the type as plain text" do
+        create(:inference_provider, :with_models, base_url:)
+
+        get llm_models_path
+
+        expect(page).to have_css(".op-border-box-grid__row-item.kind", text: /\A\s*Chat\s*\z/, count: 2)
+        expect(page).to have_no_css(".op-border-box-grid__row-item.kind .Label")
       end
 
       it "shows every model as either a chat or an embedding model" do
@@ -164,12 +170,12 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         expect(cell.find(".Label")[:title]).to eq("Reported by the server")
       end
 
-      it "offers the default chat model next to the models it may be chosen from" do
+      it "offers the default chat model on its own tab" do
         provider = create(:inference_provider, :with_models, base_url:)
         create(:llm_capability_verdict, inference_provider: provider, model_id: "bge-m3", capability: "embeddings",
                                         state: "supported", source: "probe")
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(response.body).to include(I18n.t("admin.llm_models.defaults.heading"))
 
@@ -184,7 +190,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         withdrawn_model = create(:llm_model, :withdrawn, inference_provider: provider, external_id: "retired-model")
         LlmConnection.current.update_columns(default_chat_model_id: withdrawn_model.id)
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(offered_default_models).to contain_exactly("qwen3.6-27b", "bge-m3", "retired-model")
       end
@@ -192,7 +198,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       it "asks for no default while no model is stored" do
         create(:inference_provider, base_url:)
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(response.body).to include(I18n.t("admin.llm_models.index.blank_title"))
         expect(page).to have_no_test_selector("llm-connection--defaults-form")
@@ -203,7 +209,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         create(:llm_connection, :provisioned_from_env, default_chat_model: provider.models.find_by(external_id: "qwen3.6-27b"))
         allow(Setting).to receive(:llm_connection).and_return({ "base_url" => base_url })
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(response.body).to include("configured via environment variables")
         expect(page).to have_css("[data-test-selector='llm-connection--defaults-form'] opce-autocompleter[data-disabled='true']")
@@ -228,7 +234,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
          with_flag: { llm_connection: true, semantic_search: true } do
         create(:inference_provider, :with_models, base_url:)
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(response.body).to include("set its type to Embedding model")
       end
@@ -239,7 +245,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         provider = create(:inference_provider, :with_models, base_url:)
         LlmConnection.current.update_column(:default_embedding_model_id, provider.models.find_by(external_id: "qwen3.6-27b").id)
 
-        get llm_models_path
+        get defaults_llm_models_path
 
         expect(offered_default_models(:default_embedding_model_id)).to include("qwen3.6-27b")
         expect(response.body).to include("not known to create embeddings")
@@ -256,6 +262,13 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       end
 
       context "without a provider" do
+        it "says so on the tab of the default models too" do
+          get defaults_llm_models_path
+
+          expect(response).to have_http_status(:ok)
+          expect(page).to have_css("[data-test-selector='llm-models--no-provider'] a[href='#{new_inference_provider_path}']")
+        end
+
         it "says that models need a provider and leads to adding one" do
           get llm_models_path
 
@@ -281,33 +294,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     end
   end
 
-  describe "POST /admin/llm_models/refresh" do
-    let!(:provider) { create(:inference_provider, base_url:) }
-    let(:connection) { LlmConnection.current }
-
-    before { login_as admin }
-
-    it "fetches the model list again" do
-      mock_llm_models_response(base_url)
-
-      post refresh_llm_models_path
-
-      expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
-      expect(provider.reload.available_model_ids).to contain_exactly("qwen3.6-27b", "bge-m3")
-      expect(flash[:notice]).to eq(I18n.t("admin.llm_models.refresh.success"))
-    end
-
-    it "says so when the server cannot be reached" do
-      mock_llm_models_response(base_url, timeout: true)
-
-      post refresh_llm_models_path
-
-      expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
-      expect(flash[:error]).to be_present
-    end
-  end
-
-  describe "the list of a provider" do
+  describe "the list across providers" do
     let(:elsewhere) { "https://elsewhere.example/v1" }
     let(:list_of_other_provider) { llm_models_path(inference_provider_id: other_provider.id) }
     let!(:provider) { create(:inference_provider, :with_models, title: "A first", base_url:) }
@@ -316,14 +303,17 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
 
     before { login_as admin }
 
-    it "opens on the first provider by title" do
+    it "opens on the models of all providers, and names the provider of each" do
       get llm_models_path
 
       expect(page).to have_text("qwen3.6-27b")
-      expect(page).to have_no_text("llama4-8b")
+      expect(page).to have_text("llama4-8b")
+      expect(page.find("[data-test-selector='llm-model--edit-#{other_model.id}']").ancestor("[role='row']"))
+        .to have_css(".op-border-box-grid__row-item.provider", text: /\A\s*Elsewhere\s*\z/)
+      expect(page.find("[data-test-selector='llm-models--provider-select'] button").text.strip).to eq("Provider")
     end
 
-    it "is shown when selected" do
+    it "shows the models of one provider when filtered by it" do
       get list_of_other_provider
 
       expect(page).to have_text("llama4-8b")
@@ -340,9 +330,22 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       get list_of_other_provider
 
       select = page.find("[data-test-selector='llm-models--provider-select']")
-      expect(select.all("a").map { it.text.strip }).to eq(["A first", "Elsewhere"])
+      expect(select.all("a").map { it.text.strip }).to eq(["All providers", "A first", "Elsewhere"])
+      expect(select).to have_link("All providers", href: llm_models_path)
       expect(select).to have_link("Elsewhere", href: list_of_other_provider)
+      expect(select.find("button")).to have_text("Provider: Elsewhere")
       expect(select).to have_link("A first", href: llm_models_path(inference_provider_id: provider.id))
+    end
+
+    it "takes the type from the verdicts of its own provider, in the list of all providers too" do
+      create(:llm_model, inference_provider: provider, external_id: "shared")
+      create(:llm_capability_verdict, inference_provider: provider, model_id: "shared", state: "supported")
+      other_row = create(:llm_model, inference_provider: other_provider, external_id: "shared")
+
+      get llm_models_path
+
+      expect(page.find("[data-test-selector='llm-model--edit-#{other_row.id}']").ancestor("[role='row']"))
+        .to have_css(".op-border-box-grid__row-item.kind", text: /\A\s*Chat\s*\z/)
     end
 
     it "takes the labels from the verdicts of its own provider" do
@@ -353,7 +356,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       get list_of_other_provider
 
       expect(page.find("[data-test-selector='llm-model--edit-#{other_row.id}']").ancestor("[role='row']"))
-        .to have_css(".Label", exact_text: "Chat")
+        .to have_css(".op-border-box-grid__row-item.kind", text: /\A\s*Chat\s*\z/)
     end
 
     it "says when a provider has no list yet" do
@@ -396,55 +399,66 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     it "is refreshed on its own" do
       list_request = mock_llm_models_response(elsewhere, models: [{ id: "llama5-8b", object: "model", owned_by: "vllm" }])
 
-      post refresh_llm_models_path(inference_provider_id: other_provider.id)
+      perform_enqueued_jobs { post refresh_models_inference_provider_path(other_provider), headers: turbo_stream }
 
-      expect(response).to redirect_to(list_of_other_provider)
       expect(list_request).to have_been_made.once
       expect(other_provider.models.active.pluck(:external_id)).to eq(["llama5-8b"])
       expect(provider.models.pluck(:external_id)).to contain_exactly("qwen3.6-27b", "bge-m3")
     end
 
-    it "offers adding a model to it" do
+    it "offers adding a model, with the filtered provider chosen" do
       get new_llm_model_path(inference_provider_id: other_provider.id)
 
-      expect(page).to have_css("form[action='#{list_of_other_provider}']")
+      select = page.find("select[name='llm_model[inference_provider_id]']")
+      expect(select.all("option").map(&:text)).to eq(["", "A first", "Elsewhere"])
+      expect(select.find("option[selected]").text).to eq("Elsewhere")
     end
 
-    it "takes a model added by hand" do
-      post list_of_other_provider, params: { llm_model: { external_id: "hand-typed" } }
+    it "chooses no provider for a new model when the list is not filtered" do
+      get new_llm_model_path
 
-      expect(response).to redirect_to(list_of_other_provider)
+      expect(page).to have_no_css("select[name='llm_model[inference_provider_id]'] option[selected]")
+    end
+
+    it "takes a model added by hand for the provider chosen in the form" do
+      post llm_models_path, params: { llm_model: { external_id: "hand-typed", inference_provider_id: other_provider.id } }
+
+      expect(response).to redirect_to(llm_models_path)
       expect(other_provider.models.manual.pluck(:external_id)).to eq(["hand-typed"])
       expect(provider.models.manual).to be_empty
+    end
+
+    it "asks for the provider when a model is added without one" do
+      post llm_models_path, params: { llm_model: { external_id: "hand-typed" } }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(LlmModel.manual).to be_empty
+      expect(page).to have_select("llm_model[inference_provider_id]")
+    end
+
+    it "shows the provider of a stored model without offering to change it" do
+      get edit_llm_model_path(other_model)
+
+      select = page.find("select[name='llm_model[inference_provider_id]'][disabled]")
+      expect(select.find("option[selected]").text).to eq("Elsewhere")
     end
 
     it "keeps a type chosen on a row with the provider of that row" do
       patch llm_model_path(other_model), params: { llm_model: { model_type: "embedding" } }
 
-      expect(response).to redirect_to(list_of_other_provider)
+      expect(response).to redirect_to(llm_models_path)
       expect(other_provider.capability_verdicts.find_by!(model_id: "llama4-8b", capability: "embeddings"))
         .to be_supported
       expect(provider.capability_verdicts.for_model("llama4-8b")).to be_empty
     end
 
-    it "returns to itself after a hand-added model is removed" do
+    it "returns to the list after a hand-added model is removed" do
       manual = create(:llm_model, :manual, inference_provider: other_provider)
 
       delete llm_model_path(manual)
 
-      expect(response).to redirect_to(list_of_other_provider)
+      expect(response).to redirect_to(llm_models_path)
       expect(LlmModel.exists?(manual.id)).to be(false)
-    end
-
-    it "returns to itself after the default models are saved" do
-      get list_of_other_provider
-
-      expect(page).to have_css("form[action='#{defaults_llm_models_path(inference_provider_id: other_provider.id)}']")
-
-      patch defaults_llm_models_path(inference_provider_id: other_provider.id),
-            params: { llm_connection: { default_chat_model_id: other_model.id } }
-
-      expect(response).to redirect_to(list_of_other_provider)
     end
   end
 
@@ -527,7 +541,8 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
 
     describe "POST /admin/llm_models" do
       it "accepts everything the edit screen accepts" do
-        post llm_models_path, params: { llm_model: { external_id: "bge-m3",
+        post llm_models_path, params: { llm_model: { inference_provider_id: provider.id,
+                                                     external_id: "bge-m3",
                                                      display_name: "BGE M3",
                                                      admin_context_window: "8192",
                                                      model_type: "embedding" } }
@@ -540,10 +555,25 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         expect(verdicts).to include(["embeddings", "supported", "admin"])
       end
 
-      it "adds a model an administrator names" do
-        post llm_models_path, params: { llm_model: { external_id: "qwen3.6-35b-a3b" } }
+      it "opens the form with the only provider chosen, and still offers none" do
+        get new_llm_model_path
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        select = page.find("select[name='llm_model[inference_provider_id]']")
+        expect(select.all("option").pluck(:value)).to eq(["", provider.id.to_s])
+        expect(select.find("option[selected]")[:value]).to eq(provider.id.to_s)
+      end
+
+      it "asks for the provider when none is sent, although there is only one" do
+        post llm_models_path, params: { llm_model: { external_id: "hand-typed" } }
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(provider.models).to be_empty
+      end
+
+      it "adds a model an administrator names" do
+        post llm_models_path, params: { llm_model: { external_id: "qwen3.6-35b-a3b", inference_provider_id: provider.id } }
+
+        expect(response).to redirect_to(llm_models_path)
         llm_model = provider.models.find_by(external_id: "qwen3.6-35b-a3b")
         expect(llm_model).to be_manual
         expect(provider.available_model_ids).to include("qwen3.6-35b-a3b")
@@ -559,7 +589,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
 
         post llm_models_path, params: { llm_model: fields.merge("external_id" => "text-embedding-3-small") }
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        expect(response).to redirect_to(llm_models_path)
         expect(fields).to include("model_type" => "")
         expect(provider.capability_verdicts.for_model("text-embedding-3-small")).to be_empty
       end
@@ -567,13 +597,13 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       it "rejects a duplicate" do
         create(:llm_model, inference_provider: provider, external_id: "already-there")
 
-        post llm_models_path, params: { llm_model: { external_id: "already-there" } }
+        post llm_models_path, params: { llm_model: { external_id: "already-there", inference_provider_id: provider.id } }
 
         expect(provider.models.where(external_id: "already-there").count).to eq(1)
       end
 
       it "makes the model bindable straight away" do
-        post llm_models_path, params: { llm_model: { external_id: "qwen3.6-35b-a3b" } }
+        post llm_models_path, params: { llm_model: { external_id: "qwen3.6-35b-a3b", inference_provider_id: provider.id } }
 
         patch text_assistant_path,
               params: { llm_feature_binding: { llm_model_id: provider.models.find_by!(external_id: "qwen3.6-35b-a3b").id } }
@@ -586,10 +616,11 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     describe "a refresh that cannot see the manual model" do
       it "keeps it, and withdraws discovered models instead" do
         create(:llm_model, inference_provider: provider, external_id: "was-discovered")
-        post llm_models_path, params: { llm_model: { external_id: "hand-typed" } }
+        post llm_models_path, params: { llm_model: { external_id: "hand-typed", inference_provider_id: provider.id } }
         mock_llm_models_response(base_url)
+        mock_llm_embeddings_response(base_url)
 
-        post refresh_llm_models_path
+        perform_enqueued_jobs { post refresh_models_inference_provider_path(provider), headers: turbo_stream }
 
         expect(provider.models.find_by(external_id: "hand-typed")).to be_active
         expect(provider.models.find_by(external_id: "was-discovered")).not_to be_active
@@ -602,8 +633,9 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         llm_model = create(:llm_model, :manual, inference_provider: provider, external_id: "qwen3.6-27b")
         patch llm_model_path(llm_model), params: { llm_model: { display_name: "Our house model" } }
         mock_llm_models_response(base_url)
+        mock_llm_embeddings_response(base_url)
 
-        post refresh_llm_models_path
+        perform_enqueued_jobs { post refresh_models_inference_provider_path(provider), headers: turbo_stream }
 
         expect(llm_model.reload.display_name).to eq("Our house model")
       end
@@ -618,7 +650,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
                                      model_type: "chat",
                                      capability_vision: "unsupported" } }
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        expect(response).to redirect_to(llm_models_path)
         expect(llm_model.reload.display_name).to eq("Hand typed")
 
         verdicts = provider.capability_verdicts.for_model("hand-typed").pluck(:capability, :state, :source)
@@ -820,7 +852,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       it "re-renders with the error inline when the name is taken" do
         create(:llm_model, inference_provider: provider, external_id: "already-there")
 
-        post llm_models_path, params: { llm_model: { external_id: "already-there" } }
+        post llm_models_path, params: { llm_model: { external_id: "already-there", inference_provider_id: provider.id } }
 
         expect(response).to have_http_status(:unprocessable_content)
         expect(provider.models.where(external_id: "already-there").count).to eq(1)
@@ -845,7 +877,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
 
         delete llm_model_path(llm_model)
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        expect(response).to redirect_to(llm_models_path)
         expect(LlmModel.where(id: llm_model.id)).to be_empty
       end
 
@@ -855,7 +887,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
 
         delete llm_model_path(llm_model)
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        expect(response).to redirect_to(llm_models_path)
         expect(flash[:error]).to include("Default chat model")
         expect(LlmModel.where(id: llm_model.id)).to exist
         expect(connection.reload.default_chat_model).to eq(llm_model)
@@ -920,7 +952,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       # Admin verdicts are sticky, so an untouched dropdown that asserted
       # "not an embedding model" could only be undone by editing the model again.
       it "asserts no type for a model created without one" do
-        post llm_models_path, params: { llm_model: { external_id: "text-embedding-3-small" } }
+        post llm_models_path, params: { llm_model: { external_id: "text-embedding-3-small", inference_provider_id: provider.id } }
 
         created = provider.models.find_by(external_id: "text-embedding-3-small")
         expect(created.verdict_for(:embeddings)).to be_nil
@@ -928,7 +960,8 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
 
       it "asserts the type a create actually chose" do
         post llm_models_path,
-             params: { llm_model: { external_id: "text-embedding-3-small", model_type: "embedding" } }
+             params: { llm_model: { external_id: "text-embedding-3-small", model_type: "embedding",
+                                    inference_provider_id: provider.id } }
 
         created = provider.models.find_by(external_id: "text-embedding-3-small")
         expect(created.verdict_for(:embeddings).state).to eq("supported")
@@ -1137,14 +1170,14 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       it "refuses to open the delete dialog" do
         get delete_dialog_llm_model_path(env_default), headers: { "Accept" => "text/vnd.turbo-stream.html" }
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        expect(response).to redirect_to(llm_models_path)
         expect(flash[:error]).to eq(refusal)
       end
 
       it "refuses to delete it and keeps the default" do
         delete llm_model_path(env_default)
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        expect(response).to redirect_to(llm_models_path)
         expect(flash[:error]).to eq(refusal)
         expect(LlmModel.where(id: env_default.id)).to exist
         expect(connection.reload.default_chat_model_id).to eq(env_default.id)
@@ -1160,7 +1193,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       it "refuses to rename it" do
         patch llm_model_path(env_default), params: { llm_model: { external_id: "renamed" } }
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        expect(response).to redirect_to(llm_models_path)
         expect(flash[:error]).to eq(refusal)
         expect(env_default.reload.external_id).to eq("env-chat")
       end
@@ -1227,7 +1260,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         patch llm_model_path(env_default),
               params: { llm_model: { admin_context_window: "32768", capability_vision: "unsupported" } }
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        expect(response).to redirect_to(llm_models_path)
         expect(env_default.reload.context_window).to eq(32_768)
         expect(provider.capability_verdicts.for_model("env-chat").pluck(:capability, :state))
           .to include(%w[vision unsupported])
@@ -1236,7 +1269,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       it "still deletes another model entered by hand" do
         delete llm_model_path(hand_typed)
 
-        expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+        expect(response).to redirect_to(llm_models_path)
         expect(LlmModel.where(id: hand_typed.id)).to be_empty
       end
 
@@ -1265,7 +1298,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       end
 
       it "re-renders the new model form with the error" do
-        post llm_models_path, params: { llm_model: { external_id: "taken-meanwhile" } }
+        post llm_models_path, params: { llm_model: { external_id: "taken-meanwhile", inference_provider_id: provider.id } }
 
         expect(response).to have_http_status(:unprocessable_content)
         expect(response.body).to include(taken)
@@ -1355,7 +1388,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     before { login_as admin }
 
     it "asks for a provider first, offering every one of them and none" do
-      get llm_models_path
+      get defaults_llm_models_path
 
       names = JSON.parse(default_models_picker(:default_chat_provider_id)["data-items"]).pluck("name")
       expect(names).to eq(["(none)", "A first", "Elsewhere"])
@@ -1367,7 +1400,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     it "shows the provider of a stored default, and only the models of that provider" do
       connection.update!(default_chat_model: other_model)
 
-      get llm_models_path
+      get defaults_llm_models_path
 
       expect(selected_in_default_models(:default_chat_provider_id)).to eq(other_provider.id)
       expect(selected_in_default_models(:default_chat_model_id)).to eq(other_model.id)
@@ -1430,15 +1463,6 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
       expect(connection.reload).to have_attributes(default_chat_model: other_model, default_embedding_model: embedding_model)
     end
 
-    it "stays with the list it was opened from" do
-      post refresh_defaults_llm_models_path(inference_provider_id: other_provider.id),
-           params: { llm_connection: { default_chat_model_id: "", default_chat_provider_id: provider.id } },
-           headers: { "Accept" => "text/vnd.turbo-stream.html" }
-
-      form = Nokogiri::HTML(response.parsed_body.to_s).at_css("[data-test-selector='llm-connection--defaults-form']")
-      expect(form["action"]).to eq(defaults_llm_models_path(inference_provider_id: other_provider.id))
-    end
-
     it "is refused for a non-admin" do
       login_as create(:user)
 
@@ -1457,14 +1481,14 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     end
 
     it "points to the page it is set on", with_flag: { llm_connection: true, ai_text_actions: true } do
-      get llm_models_path
+      get defaults_llm_models_path
 
       expect(page).to have_css(link, text: "text assistant")
       expect(page).to have_no_css("#{link}[target='_blank']")
     end
 
     it "points nowhere while the text actions are off", with_flag: { llm_connection: true, ai_text_actions: false } do
-      get llm_models_path
+      get defaults_llm_models_path
 
       expect(page).to have_no_css(link)
     end
@@ -1480,7 +1504,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     it "stores the default chat model without contacting the server" do
       patch defaults_llm_models_path, params: { llm_connection: { default_chat_model_id: chat_model.id } }
 
-      expect(response).to redirect_to(llm_models_path(inference_provider_id: provider.id))
+      expect(response).to redirect_to(defaults_llm_models_path)
       expect(connection.reload.default_chat_model).to eq(chat_model)
       expect(flash[:notice]).to eq(I18n.t("admin.llm_models.defaults.success"))
       expect(a_request(:get, "#{base_url}/models")).not_to have_been_made

@@ -109,6 +109,7 @@ module LlmConnections
 
           edit_item(menu)
           menu.with_divider
+          refresh_models_item(menu)
           run_health_check_item(menu)
           results_item(menu)
           menu.with_divider
@@ -123,6 +124,17 @@ module LlmConnections
           href: edit_inference_provider_path(inference_provider)
         ) do |item|
           item.with_leading_visual_icon(icon: :pencil)
+        end
+      end
+
+      def refresh_models_item(menu)
+        menu.with_item(
+          label: I18n.t("admin.inference_providers.menu.refresh_models"),
+          href: refresh_models_inference_provider_path(inference_provider),
+          form_arguments: { method: :post },
+          content_arguments: { test_selector: "llm-inference-provider--refresh-models-#{inference_provider.id}" }
+        ) do |item|
+          item.with_leading_visual_icon(icon: :sync)
         end
       end
 
