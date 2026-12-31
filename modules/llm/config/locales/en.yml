@@ -417,6 +417,7 @@ en:
         caption: "Indexes work packages so they can be found by meaning rather than by keyword."
         label: "Semantic search"
     health_checks:
+      and_more: "%{names} and %{count} more"
       configuration:
         api_format_supported: "Endpoint format is usable"
         base_url_present: "Endpoint is configured"
@@ -426,8 +427,11 @@ en:
         header: "Configuration"
       errors:
         api_key_missing: "No API key is stored. This is only correct if the LLM server requires no authentication."
+        catalogue_changed: "The server's model list differs from the stored one. New (%{new_count}): %{new_models}. Dropped (%{dropped_count}): %{dropped_models}. Run \"Refresh models\" to update the stored list."
+        catalogue_grown: "The server lists models that are not in the stored list. New (%{new_count}): %{new_models}. Run \"Refresh models\" to update the stored list."
         catalogue_never_fetched: "The model list has never been retrieved from the server."
         catalogue_not_stored: "The model list was retrieved, but could not be stored. Run \"Refresh models\" again."
+        catalogue_shrunk: "The server no longer lists some stored models. Dropped (%{dropped_count}): %{dropped_models}. Run \"Refresh models\" to update the stored list."
         catalogue_stale: "The model list was last retrieved on %{fetched_at} and may no longer match what the server offers."
         chat_failed: "The server refused a request for %{model} with status %{status}."
         connection_disabled: "The provider is configured, but LLM features are switched off, so no feature will use it."
@@ -470,6 +474,7 @@ en:
         catalogue_fresh: "Model list is up to date"
         catalogue_present: "Models are available"
         catalogue_stored: "Model list stored"
+        catalogue_unchanged: "Model list matches the server"
         default_chat_model: "Default chat model"
         default_embedding_model: "Default embedding model"
         embedding_probes: "Embedding models probed"
