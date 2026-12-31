@@ -67,5 +67,12 @@ RSpec.describe LlmConnections::InferenceProviders::TableComponent, type: :compon
       expect(page).to have_no_text("No provider setup")
       expect(page).to have_no_test_selector("llm-inference-provider--blank-new-button")
     end
+
+    it "offers to refresh its models in the menu of its row" do
+      rendered_component
+
+      expect(page).to have_css("[data-test-selector='llm-inference-provider--refresh-models-#{rows.first.id}']",
+                               text: "Refresh models", visible: :all)
+    end
   end
 end

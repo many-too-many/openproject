@@ -30,24 +30,34 @@
 module LlmConnections
   module Models
     class ProviderSelectComponent < ApplicationComponent
-      options :provider
+      options provider: nil
 
       def call
         render(Primer::Alpha::ActionMenu.new(select_variant: :single,
-                                             dynamic_label: true,
-                                             dynamic_label_prefix: I18n.t("admin.llm_models.index.provider_label"),
                                              test_selector: "llm-models--provider-select")) do |menu|
           menu.with_show_button do |button|
             button.with_trailing_action_icon(icon: :"triangle-down")
-            provider.title
+            button_label
           end
 
-          InferenceProvider.by_title.each do |item|
-            menu.with_item(label: item.title,
-                           href: helpers.llm_models_path(inference_provider_id: item.id),
-                           active: item == provider)
-          end
+          items.each { |label, href, active| menu.with_item(label:, href:, active:) }
         end
+      end
+
+      private
+
+      def items
+        all = [I18n.t("admin.llm_models.index.all_providers"), helpers.llm_models_path, provider.nil?]
+
+        [all] + InferenceProvider.by_title.map do |item|
+          [item.title, helpers.llm_models_path(inference_provider_id: item.id), item == provider]
+        end
+      end
+
+      def button_label
+        label = I18n.t("admin.llm_models.index.provider_label")
+
+        provider ? "#{label}: #{provider.title}" : label
       end
     end
   end

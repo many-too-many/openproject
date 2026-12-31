@@ -41,9 +41,16 @@ module LlmConnections
 
     def identifier
       render(Primer::Beta::Truncate.new(font_weight: :bold)) do |truncate|
-        truncate.with_item(expandable: true, max_width: 320, title: llm_model.name) { llm_model.name }
+        truncate.with_item(tag: :a,
+                           href: url_helpers.edit_llm_model_path(llm_model),
+                           expandable: true,
+                           max_width: 320,
+                           title: llm_model.name,
+                           test_selector: "llm-model--name-#{llm_model.id}") { llm_model.name }
       end
     end
+
+    def provider = llm_model.inference_provider.title
 
     # vLLM and SGLang report the operator's real --max-model-len here, which is
     # more trustworthy than any published figure for the model. Servers that do
@@ -60,11 +67,7 @@ module LlmConnections
     # that produces vectors is an embedding model, and everything else is a chat
     # model.
     def kind
-      if embeddings_verdict&.state == "supported"
-        render(Primer::Beta::Label.new(scheme: :success)) { I18n.t("llm.model_kinds.embedding") }
-      else
-        render(Primer::Beta::Label.new(scheme: :secondary)) { I18n.t("llm.model_kinds.chat") }
-      end
+      embeddings_verdict&.state == "supported" ? I18n.t("llm.model_kinds.embedding") : I18n.t("llm.model_kinds.chat")
     end
 
     def source
@@ -82,11 +85,9 @@ module LlmConnections
       %i[secondary source_discovered]
     end
 
-    def button_links
-      deletable? ? [edit_link, delete_link] : [edit_link]
-    end
+    def button_links = [action_menu]
 
-    def embeddings_verdict = table.embeddings_verdicts[llm_model.external_id]
+    def embeddings_verdict = table.embeddings_verdict(llm_model)
 
     def number_or_dash(value)
       return render(Primer::Beta::Text.new(color: :muted)) { "—" } if value.blank?
@@ -98,28 +99,35 @@ module LlmConnections
       llm_model.manual? && !table.connection.env_named_default?(llm_model)
     end
 
-    # The classes belong on the anchor, not on an inner <i>: ".icon:before"
-    # carries the padding and color, and "a.icon:hover" is what suppresses the
-    # underline. Split across two elements the row gets neither.
-    def edit_link
-      icon_link_to(url_helpers.edit_llm_model_path(llm_model),
-                   icon: "icon-edit",
-                   label: I18n.t(:button_edit),
-                   data: { test_selector: "llm-model--edit-#{llm_model.id}" })
+    def action_menu
+      render(Primer::Alpha::ActionMenu.new(anchor_align: :end, test_selector: "llm-model--menu-#{llm_model.id}")) do |menu|
+        menu.with_show_button(icon: "kebab-horizontal", "aria-label": I18n.t(:label_more), scheme: :invisible, size: :small)
+
+        edit_item(menu)
+        delete_item(menu) if deletable?
+      end
     end
 
-    def delete_link
-      icon_link_to(url_helpers.delete_dialog_llm_model_path(llm_model),
-                   icon: "icon-delete",
-                   label: I18n.t(:button_delete),
-                   data: { controller: "async-dialog", test_selector: "llm-model--delete-#{llm_model.id}" })
+    def edit_item(menu)
+      menu.with_item(
+        label: I18n.t(:button_edit),
+        tag: :a,
+        href: url_helpers.edit_llm_model_path(llm_model),
+        content_arguments: { test_selector: "llm-model--edit-#{llm_model.id}" }
+      ) do |item|
+        item.with_leading_visual_icon(icon: :pencil)
+      end
     end
 
-    # The glyph comes from the ":before" of the icon class, so the anchor has no
-    # text of its own and needs the label spelled out for a screen reader.
-    def icon_link_to(path, icon:, label:, data:)
-      link_to(path, class: "icon #{icon}", title: label, data:) do
-        content_tag(:span, label, class: "sr-only")
+    def delete_item(menu)
+      menu.with_item(
+        label: I18n.t(:button_delete),
+        tag: :a,
+        href: url_helpers.delete_dialog_llm_model_path(llm_model),
+        scheme: :danger,
+        content_arguments: { data: { controller: "async-dialog", test_selector: "llm-model--delete-#{llm_model.id}" } }
+      ) do |item|
+        item.with_leading_visual_icon(icon: :trash)
       end
     end
   end

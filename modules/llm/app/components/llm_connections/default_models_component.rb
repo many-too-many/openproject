@@ -28,7 +28,6 @@
 #++
 
 module LlmConnections
-  # The "Default models" section of the Models tab.
   class DefaultModelsComponent < ApplicationComponent
     include ApplicationHelper
     include OpPrimer::ComponentHelpers
@@ -36,10 +35,7 @@ module LlmConnections
 
     alias_method :connection, :model
 
-    options listed_provider: nil, chat_provider_id: nil, embedding_provider_id: nil
-
-    # Nothing to choose from, and the empty table right below says so.
-    def render? = LlmModel.active.exists?
+    options chat_provider_id: nil, embedding_provider_id: nil
 
     private
 
@@ -47,14 +43,14 @@ module LlmConnections
       {
         controller: "refresh-on-form-changes",
         "refresh-on-form-changes-turbo-stream-url-value":
-          url_helpers.refresh_defaults_llm_models_path(inference_provider_id: listed_provider.id)
+          url_helpers.refresh_defaults_llm_models_path
       }
     end
 
     def form_options
       {
         model: connection,
-        url: url_helpers.defaults_llm_models_path(inference_provider_id: listed_provider.id),
+        url: url_helpers.defaults_llm_models_path,
         method: :patch,
         data: { test_selector: "llm-connection--defaults-form", refresh_on_form_changes_target: "form" }
       }

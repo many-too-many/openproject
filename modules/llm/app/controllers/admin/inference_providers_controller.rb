@@ -69,6 +69,12 @@ module Admin
       respond_to_save(result, notice: t(:notice_successful_update), failure: :edit)
     end
 
+    def refresh_models
+      result = ::LlmConnections::SyncModelsService.new(@inference_provider).call
+
+      redirect_with((result.success? ? :notice : :error) => t(result.success? ? ".success" : ".failure"))
+    end
+
     def deletion_dialog
       respond_with_dialog LlmConnections::InferenceProviders::DeleteDialogComponent.new(@inference_provider)
     end
