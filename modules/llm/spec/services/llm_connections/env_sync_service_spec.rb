@@ -70,7 +70,9 @@ RSpec.describe LlmConnections::EnvSyncService do
     end
 
     it "fetches the list of the new provider in the background" do
-      expect { result }.to have_enqueued_job(Llm::CheckProviderHealthJob).with(a_kind_of(Integer), refresh_models: true).once
+      expect { result }
+        .to have_enqueued_job(Llm::CheckProviderHealthJob)
+        .with(a_kind_of(Integer), refresh_models: true, unattended_attempt: 1).once
     end
   end
 
@@ -136,13 +138,15 @@ RSpec.describe LlmConnections::EnvSyncService do
     end
 
     it "does not fetch a list that is stored" do
-      expect { result }.not_to have_enqueued_job(Llm::CheckProviderHealthJob).with(provider.id, refresh_models: true)
+      expect { result }
+        .not_to have_enqueued_job(Llm::CheckProviderHealthJob).with(provider.id, refresh_models: true, unattended_attempt: 1)
     end
 
     it "fetches the list of a stored provider that has none yet" do
       provider.update!(last_synced_at: nil)
 
-      expect { result }.to have_enqueued_job(Llm::CheckProviderHealthJob).with(provider.id, refresh_models: true)
+      expect { result }
+        .to have_enqueued_job(Llm::CheckProviderHealthJob).with(provider.id, refresh_models: true, unattended_attempt: 1)
     end
 
     context "when a re-seed finds the values it applied before" do

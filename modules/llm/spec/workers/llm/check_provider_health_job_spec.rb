@@ -80,6 +80,49 @@ RSpec.describe Llm::CheckProviderHealthJob, :llm_server_helpers, :webmock,
     end
   end
 
+  context "when nobody started the check" do
+    it "tries a failed check once more, half an hour later and as the same check" do
+      mock_llm_models_response(base_url, timeout: true)
+
+      expect { described_class.perform_now(provider.id, deep: false, refresh_models: true, unattended_attempt: 1) }
+        .to have_enqueued_job(described_class)
+        .with(provider.id, deep: false, refresh_models: true, unattended_attempt: 2)
+        .at(a_value_within(1.minute).of(30.minutes.from_now))
+    end
+
+    it "does not try a failed retry again" do
+      mock_llm_models_response(base_url, timeout: true)
+
+      expect { described_class.perform_now(provider.id, deep: false, unattended_attempt: 2) }
+        .not_to have_enqueued_job(described_class)
+    end
+
+    it "does not retry a check without a failure" do
+      expect { described_class.perform_now(provider.id, deep: false, unattended_attempt: 1) }
+        .not_to have_enqueued_job(described_class)
+      expect(provider.latest_health_report).not_to be_unhealthy
+    end
+
+    it "keeps a waiting retry from dropping a check an administrator starts" do
+      keys = [{}, { unattended_attempt: 1 }, { unattended_attempt: 2 }, { refresh_models: true, unattended_attempt: 2 }]
+               .map { |options| described_class.new(provider.id, **options).good_job_concurrency_key }
+
+      expect(keys).to eq(["Llm::CheckProviderHealthJob-#{provider.id}",
+                          "Llm::CheckProviderHealthJob-#{provider.id}",
+                          "Llm::CheckProviderHealthJob-#{provider.id}-retry",
+                          "Llm::CheckProviderHealthJob-#{provider.id}-refresh-retry"])
+    end
+  end
+
+  context "when an administrator started the check" do
+    it "does not retry a failed check" do
+      mock_llm_models_response(base_url, timeout: true)
+
+      expect { described_class.perform_now(provider.id) }.not_to have_enqueued_job(described_class)
+      expect(provider.latest_health_report).to be_unhealthy
+    end
+  end
+
   context "when it refreshes the model list" do
     let!(:provider) { create(:inference_provider, base_url:) }
 

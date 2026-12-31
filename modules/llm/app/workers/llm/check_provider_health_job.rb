@@ -31,26 +31,37 @@ module Llm
   class CheckProviderHealthJob < ApplicationJob
     include GoodJob::ActiveJobExtensions::Concurrency
 
-    # A refresh has a key of its own, so that it is not dropped while a plain
-    # check of the same provider waits.
-    good_job_control_concurrency_with(enqueue_limit: 1, perform_limit: 1,
-                                      key: -> { "#{self.class.name}-#{arguments.first}#{'-refresh' if refreshes_models?}" })
+    RETRY_AFTER = 30.minutes
 
-    def perform(inference_provider_id, deep: true, refresh_models: false)
+    # A refresh and a waiting retry have keys of their own, so that neither
+    # drops a check an administrator starts for the same provider.
+    good_job_control_concurrency_with(enqueue_limit: 1, perform_limit: 1,
+                                      key: -> { "#{self.class.name}-#{arguments.first}#{key_suffix}" })
+
+    # unattended_attempt is 1 for a check no administrator started and waits
+    # for, and 2 for its only retry.
+    def perform(inference_provider_id, deep: true, refresh_models: false, unattended_attempt: nil)
       provider = InferenceProvider.find_by(id: inference_provider_id)
       return if provider.nil?
 
       LlmConnections::RefreshModelsService.new(provider).call if refresh_models
       provider.deep_health_check = deep
-      Llm::Validators::ConnectionValidator.new(provider).call.save!
+      report = Llm::Validators::ConnectionValidator.new(provider).call
+      report.save!
+
+      retry_later(provider, deep:, refresh_models:) if unattended_attempt == 1 && report.unhealthy?
     end
 
     private
 
-    def refreshes_models?
-      options = arguments.last
+    def retry_later(provider, **)
+      self.class.set(wait: RETRY_AFTER, priority:).perform_later(provider.id, **, unattended_attempt: 2)
+    end
 
-      options.is_a?(Hash) && options[:refresh_models].present?
+    def key_suffix
+      options = arguments.last.is_a?(Hash) ? arguments.last : {}
+
+      "#{'-refresh' if options[:refresh_models].present?}#{'-retry' if options[:unattended_attempt] == 2}"
     end
   end
 end

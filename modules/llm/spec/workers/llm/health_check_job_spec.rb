@@ -40,7 +40,7 @@ RSpec.describe Llm::HealthCheckJob, with_flag: { llm_connection: true }, with_se
       it "queues a check of the provider without the billed completion, at its own priority" do
         expect { described_class.perform_now }
           .to have_enqueued_job(Llm::CheckProviderHealthJob)
-          .with(provider.id, deep: false)
+          .with(provider.id, deep: false, unattended_attempt: 1)
           .at_priority(described_class.priority_number(:low))
       end
     end
@@ -51,8 +51,8 @@ RSpec.describe Llm::HealthCheckJob, with_flag: { llm_connection: true }, with_se
 
       it "queues one check per provider" do
         expect { described_class.perform_now }
-          .to have_enqueued_job(Llm::CheckProviderHealthJob).with(first.id, deep: false)
-          .and have_enqueued_job(Llm::CheckProviderHealthJob).with(second.id, deep: false)
+          .to have_enqueued_job(Llm::CheckProviderHealthJob).with(first.id, deep: false, unattended_attempt: 1)
+          .and have_enqueued_job(Llm::CheckProviderHealthJob).with(second.id, deep: false, unattended_attempt: 1)
       end
     end
 

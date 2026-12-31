@@ -53,7 +53,7 @@ module Llm
       return unless self.class.runnable?
 
       InferenceProvider.pluck(:id).each do |provider_id|
-        CheckProviderHealthJob.set(priority:).perform_later(provider_id, deep: false)
+        CheckProviderHealthJob.set(priority:).perform_later(provider_id, deep: false, unattended_attempt: 1)
       end
     end
   end
