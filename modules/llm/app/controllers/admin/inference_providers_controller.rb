@@ -70,9 +70,12 @@ module Admin
     end
 
     def refresh_models
-      result = ::LlmConnections::SyncModelsService.new(@inference_provider).call
+      Llm::CheckProviderHealthJob.perform_later(@inference_provider.id, deep: false, refresh_models: true)
 
-      redirect_with((result.success? ? :notice : :error) => t(result.success? ? ".success" : ".failure"))
+      replace_via_turbo_stream(
+        component: LlmConnections::InferenceProviders::BoxComponent.new(inference_providers: InferenceProvider.by_title)
+      )
+      respond_with_turbo_streams
     end
 
     def deletion_dialog

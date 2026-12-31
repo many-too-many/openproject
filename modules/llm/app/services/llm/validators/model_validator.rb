@@ -29,7 +29,7 @@
 
 module Llm
   module Validators
-    # What the stored catalogue says, without asking the server anything.
+    # What the stored catalogue says, and what a refresh did to it.
     class ModelValidator < HealthReports::ValidatorGroup
       STALE_AFTER = 30.days
 
@@ -38,11 +38,45 @@ module Llm
       private
 
       def validate
-        register_checks(:catalogue_present, :catalogue_fresh, *defaults_on_this_provider.keys)
+        register_checks(*checks)
 
-        catalogue_present
-        catalogue_fresh
-        defaults_on_this_provider.each { |key, llm_model| check_default(key, llm_model) }
+        checks.each do |key|
+          defaults_on_this_provider.key?(key) ? check_default(key, defaults_on_this_provider[key]) : send(key)
+        end
+      end
+
+      def checks
+        @checks ||= [
+          (:catalogue_stored if refresh),
+          :catalogue_present,
+          :catalogue_fresh,
+          *defaults_on_this_provider.keys,
+          (:embedding_probes if refresh)
+        ].compact
+      end
+
+      def refresh = subject.model_refresh
+
+      # Never interrupts: the stored list is still worth reporting on.
+      def catalogue_stored
+        return pass_check(:catalogue_stored) if refresh.stored?
+        return skip_check(:catalogue_stored) if refresh.store_error.nil?
+
+        add_result(:catalogue_stored,
+                   HealthReport::Result.failure(:catalogue_stored, :catalogue_not_stored, nil))
+      end
+
+      def embedding_probes
+        return skip_check(:embedding_probes) unless refresh.stored?
+        return warn_check(:embedding_probes, :probing_failed) if refresh.probe_error
+
+        counts = refresh.probe_counts
+        return warn_check(:embedding_probes, :probes_inconclusive, context: counts) if counts[:inconclusive].positive?
+
+        # The shared component shows the message of any result that has a code.
+        code = counts[:probed].zero? ? :nothing_to_probe : :models_probed
+        add_result(:embedding_probes,
+                   HealthReport::Result.new(key: :embedding_probes, state: :success, code:, context: counts))
       end
 
       # Never a failure. A gateway may expose chat and no catalogue at all, which

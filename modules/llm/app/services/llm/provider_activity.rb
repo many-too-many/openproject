@@ -29,11 +29,10 @@
 
 module Llm
   class ProviderActivity
-    # In the order a model list fetch runs them: while both are pending, the
-    # provider is still at the first step.
+    # A refresh comes first: while both are pending, the provider row names it.
     STEPS = {
-      checking_models: [Llm::SyncModelsJob, Llm::DetectCapabilitiesJob],
-      running_checks: [Llm::CheckProviderHealthJob]
+      checking_models: { refresh_models: true },
+      running_checks: {}
     }.freeze
 
     delegate :any?, to: :steps
@@ -56,24 +55,23 @@ module Llm
 
     def steps
       @steps ||= providers.each_with_object({}) do |provider, steps|
-        step, = STEPS.find { |_, jobs| jobs.any? { |job| busy_keys.include?(key(job, provider)) } }
+        step, = STEPS.find { |_, options| busy_keys.include?(key(options, provider)) }
         steps[provider.id] = step if step
       end
     end
 
-    # Queued or running. A retry waiting for its time does not count: a failed
-    # fetch can wait hours for its next attempt, and the health check that
-    # followed it already says what went wrong.
     def busy_keys
       @busy_keys ||= GoodJob::Job.where(concurrency_key: all_keys).unfinished.only_scheduled
                                  .distinct.pluck(:concurrency_key).to_set
     end
 
     def all_keys
-      providers.flat_map { |provider| STEPS.values.flatten.map { |job| key(job, provider) } }
+      providers.flat_map { |provider| STEPS.values.map { |options| key(options, provider) } }
     end
 
-    def key(job, provider) = job.new(provider.id).good_job_concurrency_key
+    def key(options, provider)
+      Llm::CheckProviderHealthJob.new(provider.id, **options).good_job_concurrency_key
+    end
 
     def latest_report_ids
       HealthReport.where(subject: providers).group(:subject_id).maximum(:id)

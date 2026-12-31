@@ -35,6 +35,7 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
                with_settings: { llm_features_enabled: true } do
   let(:admin) { create(:admin) }
   let(:base_url) { "https://example.com/v1" }
+  let(:turbo_stream) { { "Accept" => "text/vnd.turbo-stream.html" } }
 
   # The picker is an autocompleter, so its options are serialized into the
   # element rather than rendered as markup.
@@ -398,9 +399,8 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
     it "is refreshed on its own" do
       list_request = mock_llm_models_response(elsewhere, models: [{ id: "llama5-8b", object: "model", owned_by: "vllm" }])
 
-      post refresh_models_inference_provider_path(other_provider)
+      perform_enqueued_jobs { post refresh_models_inference_provider_path(other_provider), headers: turbo_stream }
 
-      expect(response).to redirect_to(llm_connection_path)
       expect(list_request).to have_been_made.once
       expect(other_provider.models.active.pluck(:external_id)).to eq(["llama5-8b"])
       expect(provider.models.pluck(:external_id)).to contain_exactly("qwen3.6-27b", "bge-m3")
@@ -618,8 +618,9 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         create(:llm_model, inference_provider: provider, external_id: "was-discovered")
         post llm_models_path, params: { llm_model: { external_id: "hand-typed", inference_provider_id: provider.id } }
         mock_llm_models_response(base_url)
+        mock_llm_embeddings_response(base_url)
 
-        post refresh_models_inference_provider_path(provider)
+        perform_enqueued_jobs { post refresh_models_inference_provider_path(provider), headers: turbo_stream }
 
         expect(provider.models.find_by(external_id: "hand-typed")).to be_active
         expect(provider.models.find_by(external_id: "was-discovered")).not_to be_active
@@ -632,8 +633,9 @@ RSpec.describe "Admin LLM models", :llm_server_helpers, :skip_csrf, :webmock,
         llm_model = create(:llm_model, :manual, inference_provider: provider, external_id: "qwen3.6-27b")
         patch llm_model_path(llm_model), params: { llm_model: { display_name: "Our house model" } }
         mock_llm_models_response(base_url)
+        mock_llm_embeddings_response(base_url)
 
-        post refresh_models_inference_provider_path(provider)
+        perform_enqueued_jobs { post refresh_models_inference_provider_path(provider), headers: turbo_stream }
 
         expect(llm_model.reload.display_name).to eq("Our house model")
       end

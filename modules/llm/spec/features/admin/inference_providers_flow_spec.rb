@@ -72,7 +72,7 @@ RSpec.describe "Setting up several inference providers",
   end
 
   it "takes an administrator from nothing to two providers in use, and back to nothing",
-     with_good_job_batches: [Llm::SyncModelsJob, Llm::DetectCapabilitiesJob, Llm::CheckProviderHealthJob] do
+     with_good_job_batches: [Llm::CheckProviderHealthJob] do
     visit llm_connection_path
 
     expect(page).to have_no_test_selector("llm-settings--tabs")

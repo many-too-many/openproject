@@ -50,12 +50,18 @@ module Llm
                      }
 
       register_group ModelValidator
-      register_group FeatureValidator
+
+      # A refresh of the model list reports on the list alone, unless it is the
+      # first check of a new provider.
+      register_group FeatureValidator,
+                     precondition: ->(provider, _) { provider.model_refresh.nil? || provider.deep_health_check? }
 
       # A stored report keeps its group keys as strings.
       def self.report_kind(report)
-        inference = InferenceValidator.key.to_s
-        report.results.any? { |group| group.key.to_s == inference } ? :full : :without_inference
+        keys = report.results.map { |group| group.key.to_s }
+        return :full if keys.include?(InferenceValidator.key.to_s)
+
+        keys.include?(FeatureValidator.key.to_s) ? :without_inference : :models_only
       end
     end
   end

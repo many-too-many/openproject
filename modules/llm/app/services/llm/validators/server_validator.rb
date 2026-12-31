@@ -50,24 +50,31 @@ module Llm
         list_models
       end
 
+      # A refresh has asked the server already, and its answer is the one to
+      # report on.
       def list_models
-        client.models
+        subject.model_listing ||= Llm::ModelListing.fetch(subject)
+
+        report_on(subject.model_listing.error)
+      end
+
+      def report_on(error)
+        case error
+        when nil then answered
+        when Llm::Errors::AuthenticationError then answered(:invalid_api_key)
+        when Llm::Errors::TimeoutError then fail_check(:reachable, :request_timed_out)
+        when Llm::Errors::SsrfError then fail_check(:reachable, :ssrf_filtered)
+        when Llm::Errors::ApiError then answered_with_error(error)
+        when Llm::Errors::ParseError then answered(:not_openai_compatible)
+        else fail_check(:reachable, :connection_error)
+        end
+      end
+
+      def answered(refusal = nil)
         pass_check(:reachable)
-        pass_check(:credentials_accepted)
-      rescue Llm::Errors::AuthenticationError
-        pass_check(:reachable)
-        fail_check(:credentials_accepted, :invalid_api_key)
-      rescue Llm::Errors::TimeoutError
-        fail_check(:reachable, :request_timed_out)
-      rescue Llm::Errors::SsrfError
-        fail_check(:reachable, :ssrf_filtered)
-      rescue Llm::Errors::ApiError => e
-        answered_with_error(e)
-      rescue Llm::Errors::ParseError
-        pass_check(:reachable)
-        fail_check(:credentials_accepted, :not_openai_compatible)
-      rescue Llm::Errors::Error
-        fail_check(:reachable, :connection_error)
+        return pass_check(:credentials_accepted) if refusal.nil?
+
+        fail_check(:credentials_accepted, refusal)
       end
 
       # The server answered, so it is reachable and did not reject us.
@@ -82,12 +89,6 @@ module Llm
         else
           fail_check(:credentials_accepted, :server_error, context: { status: error.status.to_s })
         end
-      end
-
-      def client
-        Llm::Client.new(base_url: subject.base_url,
-                        api_key: subject.api_key,
-                        headers: subject.custom_headers)
       end
     end
   end
