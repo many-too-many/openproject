@@ -30,13 +30,10 @@
 require "spec_helper"
 require_module_spec_helper
 
-RSpec.describe Llm::ProviderActivity,
-               with_good_job_batches: [Llm::SyncModelsJob, Llm::DetectCapabilitiesJob, Llm::CheckProviderHealthJob] do
+RSpec.describe Llm::ProviderActivity, with_good_job_batches: [Llm::CheckProviderHealthJob] do
   subject(:activity) { described_class.new(InferenceProvider.by_title) }
 
   let!(:provider) { create(:inference_provider) }
-
-  def job_for(job_class) = GoodJob::Job.find_by!(job_class: job_class.name)
 
   it "names nothing while no job works on the provider" do
     expect(activity.for(provider)).to be_nil
@@ -50,22 +47,28 @@ RSpec.describe Llm::ProviderActivity,
     expect(activity).to be_any
   end
 
-  it "is checking models while the list is fetched" do
-    Llm::SyncModelsJob.perform_later(provider.id)
+  it "is running checks while the scheduled check waits" do
+    Llm::CheckProviderHealthJob.perform_later(provider.id, deep: false)
+
+    expect(activity.for(provider)).to eq(:running_checks)
+  end
+
+  it "is checking models while the list is refreshed" do
+    Llm::CheckProviderHealthJob.perform_later(provider.id, deep: false, refresh_models: true)
 
     expect(activity.for(provider)).to eq(:checking_models)
   end
 
-  it "is checking models while their capabilities are detected" do
-    Llm::DetectCapabilitiesJob.perform_later(provider.id)
-    job_for(Llm::DetectCapabilitiesJob).update!(performed_at: Time.current)
+  it "is checking models while a refresh runs" do
+    Llm::CheckProviderHealthJob.perform_later(provider.id, refresh_models: true)
+    GoodJob::Job.find_by!(job_class: Llm::CheckProviderHealthJob.name).update!(performed_at: Time.current)
 
     expect(activity.for(provider)).to eq(:checking_models)
   end
 
-  it "names the earlier step while both are pending" do
+  it "names the refresh while a plain check waits as well" do
     Llm::CheckProviderHealthJob.perform_later(provider.id)
-    Llm::DetectCapabilitiesJob.perform_later(provider.id)
+    Llm::CheckProviderHealthJob.perform_later(provider.id, refresh_models: true)
 
     expect(activity.for(provider)).to eq(:checking_models)
   end
@@ -78,15 +81,10 @@ RSpec.describe Llm::ProviderActivity,
     expect(activity.for(other)).to eq(:running_checks)
   end
 
-  it "leaves out a fetch waiting for its next attempt" do
-    Llm::SyncModelsJob.set(wait: 1.hour).perform_later(provider.id)
-
-    expect(activity.for(provider)).to be_nil
-  end
-
   it "leaves out a finished job" do
     Llm::CheckProviderHealthJob.perform_later(provider.id)
-    job_for(Llm::CheckProviderHealthJob).update!(performed_at: 1.minute.ago, finished_at: Time.current)
+    GoodJob::Job.find_by!(job_class: Llm::CheckProviderHealthJob.name)
+                .update!(performed_at: 1.minute.ago, finished_at: Time.current)
 
     expect(activity.for(provider)).to be_nil
   end

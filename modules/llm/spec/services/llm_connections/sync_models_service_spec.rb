@@ -317,34 +317,24 @@ RSpec.describe LlmConnections::SyncModelsService, :llm_server_helpers, :webmock 
     end
   end
 
-  describe "the capability detection that follows" do
-    it "asks for it after a successful sync, whichever caller asked for the list" do
-      expect { service.call }.to have_enqueued_job(Llm::DetectCapabilitiesJob)
-    end
-
-    it "asks for nothing when the server does not answer with a list" do
-      mock_llm_models_response(base_url, response_code: 404)
-
-      expect { service.call }.not_to have_enqueued_job(Llm::DetectCapabilitiesJob)
-    end
+  it "starts no job, as the caller reports on the outcome" do
+    expect { service.call }.not_to have_enqueued_job
   end
 
-  describe "the health check that follows" do
-    it "leaves it to the capability detection after a successful sync" do
-      expect { service.call }.not_to have_enqueued_job(Llm::CheckProviderHealthJob)
-    end
+  it "starts no job either when the list cannot be stored" do
+    allow(LlmConnections::EnrichCapabilitiesService).to receive(:new).and_raise(ActiveRecord::RecordInvalid)
 
-    it "asks for it straight away when the server does not answer with a list" do
-      mock_llm_models_response(base_url, response_code: 404)
+    expect { expect(service.call).to be_failure }.not_to have_enqueued_job
+  end
 
-      expect { service.call }.to have_enqueued_job(Llm::CheckProviderHealthJob).with(provider.id)
-    end
+  it "stores a list that was fetched before, without asking the server again" do
+    list_request = mock_llm_models_response(base_url)
+    listing = Llm::ModelListing.fetch(provider)
 
-    it "asks for it straight away when the list cannot be stored" do
-      allow(LlmConnections::EnrichCapabilitiesService).to receive(:new).and_raise(ActiveRecord::RecordInvalid)
+    described_class.new(provider, listing:).call
 
-      expect { service.call }.to have_enqueued_job(Llm::CheckProviderHealthJob).with(provider.id)
-    end
+    expect(list_request).to have_been_made.once
+    expect(provider.available_model_ids).to contain_exactly("qwen3.6-27b", "bge-m3")
   end
 
   describe "naming a model and sizing its context window" do
@@ -424,7 +414,7 @@ RSpec.describe LlmConnections::SyncModelsService, :llm_server_helpers, :webmock 
     end
 
     it "keeps the embedding models when the catalogue outgrows the cap" do
-      stub_const("#{described_class}::MAX_CARDS", 2)
+      stub_const("Llm::ModelListing::MAX_CARDS", 2)
 
       service.call
 

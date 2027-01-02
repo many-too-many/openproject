@@ -35,9 +35,14 @@ module InferenceProviders
       super.tap do
         next unless service_call.success?
 
-        ::Llm::SyncModelsJob.perform_later(service_call.result.id)
+        ::Llm::CheckProviderHealthJob.perform_later(service_call.result.id, refresh_models: true, **unattended)
         ::Llm::HealthCheckJob.toggle_cron_job
       end
+    end
+
+    # The environment creates its provider with nobody watching the result.
+    def unattended
+      contract_class == EnvironmentCreateContract ? { unattended_attempt: 1 } : {}
     end
   end
 end
